@@ -467,6 +467,8 @@ class MainActivity : AppCompatActivity() {
     /** Kembali ke halaman sebelumnya: halaman atas turun ke bawah. */
     private fun goBack() {
         if (supportFragmentManager.backStackEntryCount == 0) return
+        val top = visibleFragment()
+        if (top is BaseFragment && top.handleBack()) return
         EntranceClock.restart()
         // setelah kembali dari Pengaturan dll. isi tab dimuat ulang; dari log / riwayat commit tidak perlu
         val leaving = visibleFragment()

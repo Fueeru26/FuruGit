@@ -17,6 +17,7 @@ import com.furugit.app.ui.branch.BranchesFragment
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.MenuDot
 import com.furugit.app.ui.components.rowCard
+import com.furugit.app.ui.filemanager.FileManagerFragment
 import com.furugit.app.ui.history.HistoryFragment
 import com.furugit.app.ui.ignore.IgnoreFragment
 import com.furugit.app.ui.issues.IssuesFragment
@@ -41,6 +42,10 @@ class ManageFragment : BaseFragment() {
     override fun refresh() {
         content.removeAllViews()
         val act = requireActivity() as MainActivity
+        val files = Menu(
+            R.drawable.ic_folder_open, "File Manager",
+            tr("Jelajahi, salin, pindah, ubah nama, hapus, cari, dan edit file di penyimpanan.", "Browse, copy, move, rename, delete, search, and edit files in your storage.")
+        ) { FileManagerFragment() }
         val branch = Menu(
             R.drawable.ic_branch, "Branch",
             tr("Lihat, buat, pindah, merge, dan hapus branch.", "View, create, switch, merge, and delete branches.")
@@ -69,7 +74,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(branch, stash, history, sync, prs, issues, ignore)) {
+        for (m in listOf(files, branch, stash, history, sync, prs, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

@@ -1,0 +1,591 @@
+package com.furugit.app.ui.filemanager
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
+import com.furugit.app.MainActivity
+import com.furugit.app.R
+import com.furugit.app.core.common.GitUserError
+import com.furugit.app.core.common.L
+import com.furugit.app.core.common.fmtBytes
+import com.furugit.app.core.common.fmtTime
+import com.furugit.app.core.common.friendly
+import com.furugit.app.core.common.tr
+import com.furugit.app.core.storage.Conflict
+import com.furugit.app.core.storage.FileKind
+import com.furugit.app.core.storage.FileOps
+import com.furugit.app.core.storage.FileSort
+import com.furugit.app.core.storage.StorageAccess
+import com.furugit.app.data.preferences.RepoStore
+import com.furugit.app.github.releases.Updater
+import com.furugit.app.ui.components.BaseFragment
+import com.furugit.app.ui.components.DBtn
+import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.MATCH
+import com.furugit.app.ui.components.WRAP
+import com.furugit.app.ui.components.button
+import com.furugit.app.ui.components.card
+import com.furugit.app.ui.components.dp
+import com.furugit.app.ui.components.dropdown
+import com.furugit.app.ui.components.hint
+import com.furugit.app.ui.components.hrow
+import com.furugit.app.ui.components.input
+import com.furugit.app.ui.components.label
+import com.furugit.app.ui.components.pageNav
+import com.furugit.app.ui.components.rowCard
+import com.furugit.app.ui.components.sectionLabel
+import com.furugit.app.ui.components.title
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * File Manager: jelajah folder, salin / potong / tempel / hapus, ganti nama, urutkan, detail, cari, buat folder atau
+ * file teks, kompres / ekstrak zip, bagikan, dan buka berkas (teks, gambar, audio, video) lewat pratinjau bawaan.
+ * Daftar dibagi 50 item per halaman. Ketuk lama = pilih beberapa item.
+ */
+class FileManagerFragment : BaseFragment() {
+    private val st = FileManagerState
+    private val pageSize = 50
+    private var dir: File = File("/")
+    private var page = 0
+    private var query = ""
+    private var deep = false
+    private var results: List<File>? = null
+    private val selected = LinkedHashSet<String>()
+    private var shown: List<File> = emptyList()
+    private var selBox: LinearLayout? = null
+    private var listBox: LinearLayout? = null
+
+    override fun refresh() {
+        content.removeAllViews()
+        if (!StorageAccess.hasAccess(ctx)) {
+            content.title(tr("Izin akses file dibutuhkan", "File access is required"))
+            content.hint(
+                tr(
+                    "File Manager perlu izin Akses semua file untuk menampilkan isi penyimpanan.",
+                    "The File Manager needs the All files access permission to show your storage."
+                )
+            )
+            content.button(tr("Izin akses semua file", "All files access")) { StorageAccess.request(requireActivity()) }
+            return
+        }
+        var start = st.dir
+        if (start == null || !start.isDirectory) start = RepoStore.active()?.let { File(it.path) }?.takeIf { it.isDirectory }
+        if (start == null || !start.isDirectory) start = FileOps.storageRoot()
+        dir = start
+        st.dir = start
+
+        content.card(onClick = { pickAncestor() }) {
+            sectionLabel(tr("Folder saat ini", "Current folder"))
+            label(dir.absolutePath, 13f, mono = true)
+            hint(tr("Ketuk untuk pindah ke folder induk.", "Tap to jump to a parent folder."))
+        }
+        content.hrow {
+            button(tr("Naik", "Up"), true) { goUp() }
+            button(tr("Penyimpanan", "Storage"), true) { go(FileOps.storageRoot()) }
+            button(tr("Repo aktif", "Active repo"), true) {
+                val r = RepoStore.active()
+                if (r == null) Dialogs.toast(ctx, tr("Belum ada repository aktif", "No active repository"))
+                else go(File(r.path))
+            }
+        }
+        content.hrow {
+            button(tr("Baru", "New")) { newItem() }
+            val clip = st.clipPaths.size
+            val b = button(
+                if (clip == 0) tr("Tempel", "Paste") else tr("Tempel", "Paste") + " (" + clip + (if (st.clipCut) " ✂" else "") + ")",
+                true
+            ) { paste() }
+            if (clip == 0) b.setDimmed(true)
+        }
+
+        content.card {
+            sectionLabel(tr("Urutkan", "Sort"))
+            val names = listOf(tr("Nama", "Name"), tr("Ukuran", "Size"), tr("Tanggal diubah", "Date modified"), tr("Jenis", "Type"))
+            dropdown(names, FileSort.values().indexOf(st.sort)) { i ->
+                st.sort = FileSort.values()[i]
+                page = 0
+                renderList()
+            }
+            hrow {
+                button(if (st.asc) "↑ " + tr("A–Z / kecil dulu", "A–Z / smallest first") else "↓ " + tr("Z–A / besar dulu", "Z–A / largest first"), true) {
+                    st.asc = !st.asc
+                    refresh()
+                }
+                button(if (st.showHidden) tr("Sembunyikan file titik", "Hide dotfiles") else tr("Tampilkan file titik", "Show dotfiles"), true) {
+                    st.showHidden = !st.showHidden
+                    page = 0
+                    refresh()
+                }
+            }
+        }
+
+        content.card {
+            val et = input(tr("Cari file atau folder", "Search files or folders"), query)
+            val cb = CheckBox(context)
+            cb.text = tr("Termasuk subfolder", "Include subfolders")
+            cb.isChecked = deep
+            addView(cb)
+            hrow {
+                button(tr("Cari", "Search")) {
+                    query = et.text.toString().trim()
+                    deep = cb.isChecked
+                    runSearch()
+                }
+                button(tr("Hapus pencarian", "Clear search"), true) {
+                    query = ""
+                    results = null
+                    page = 0
+                    refresh()
+                }
+            }
+        }
+
+        val sb = LinearLayout(ctx)
+        sb.orientation = LinearLayout.VERTICAL
+        content.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
+        selBox = sb
+        val lb = LinearLayout(ctx)
+        lb.orientation = LinearLayout.VERTICAL
+        lb.clipChildren = false
+        content.addView(lb, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
+        listBox = lb
+        renderSel()
+        renderList()
+    }
+
+    override fun handleBack(): Boolean {
+        if (results != null) {
+            query = ""
+            results = null
+            page = 0
+            refresh()
+            return true
+        }
+        if (selected.isNotEmpty()) {
+            selected.clear()
+            renderSel()
+            renderList()
+            return true
+        }
+        val parent = dir.parentFile
+        if (parent != null && dir.absolutePath != FileOps.storageRoot().absolutePath && parent.canRead()) {
+            go(parent)
+            return true
+        }
+        return false
+    }
+
+    // ───────────── navigasi ─────────────
+
+    private fun go(f: File) {
+        st.dir = f
+        dir = f
+        page = 0
+        query = ""
+        results = null
+        selected.clear()
+        refresh()
+    }
+
+    private fun goUp() {
+        val p = dir.parentFile
+        if (p == null || !p.canRead()) Dialogs.toast(ctx, tr("Sudah di folder paling atas", "Already at the top folder")) else go(p)
+    }
+
+    private fun pickAncestor() {
+        val chain = generateSequence(dir) { it.parentFile }.toList()
+        Dialogs.choose(ctx, tr("Pindah ke folder", "Go to folder"), chain.map { it.absolutePath }) { go(chain[it]) }
+    }
+
+    // ───────────── daftar ─────────────
+
+    private fun iconFor(f: File): Int = when (FileOps.kindOf(f)) {
+        FileKind.FOLDER -> R.drawable.ic_folder_open
+        FileKind.TEXT -> R.drawable.ic_text
+        FileKind.IMAGE -> R.drawable.ic_image
+        FileKind.AUDIO -> R.drawable.ic_audio
+        FileKind.VIDEO -> R.drawable.ic_video
+        FileKind.ZIP -> R.drawable.ic_stash
+        else -> R.drawable.ic_file
+    }
+
+    private fun renderList() {
+        val box = listBox ?: return
+        box.removeAllViews()
+        val base = results ?: FileOps.list(dir, st.showHidden)
+        val items = FileOps.sorted(base, st.sort, st.asc)
+        shown = items
+        if (items.isEmpty()) {
+            box.hint(if (results != null) tr("Tidak ada hasil pencarian.", "No search results.") else tr("Folder ini kosong.", "This folder is empty."))
+            return
+        }
+        val pages = maxOf(1, (items.size + pageSize - 1) / pageSize)
+        page = page.coerceIn(0, pages - 1)
+        val from = page * pageSize
+        val to = minOf(items.size, from + pageSize)
+        box.hint((if (results != null) tr("Hasil pencarian: ", "Search results: ") else "") + items.size + " item")
+        if (pages > 1) box.pageNav(page, pages) { np ->
+            page = np
+            renderList()
+        }
+        for (f in items.subList(from, to)) addEntry(box, f)
+        if (pages > 1) box.pageNav(page, pages) { np ->
+            page = np
+            renderList()
+            (content.parent as? android.widget.ScrollView)?.post { (content.parent as android.widget.ScrollView).smoothScrollTo(0, 0) }
+        }
+    }
+
+    private fun addEntry(box: LinearLayout, f: File) {
+        val isSel = f.absolutePath in selected
+        val head = if (f.isDirectory) tr("Folder", "Folder") + " · " + (f.list()?.size ?: 0) + " item" else fmtBytes(f.length())
+        var sub = head + " · " + fmtTime(f.lastModified())
+        if (results != null) sub += "\n" + (f.parent ?: "").removePrefix(dir.absolutePath).trimStart('/').ifEmpty { "." }
+        box.rowCard(
+            iconFor(f), (if (isSel) "✓ " else "") + f.name, sub,
+            onClick = { if (selected.isNotEmpty()) toggle(f) else open(f) },
+            onLong = { toggle(f) }
+        )
+    }
+
+    private fun toggle(f: File) {
+        val p = f.absolutePath
+        if (!selected.remove(p)) selected.add(p)
+        renderSel()
+        renderList()
+    }
+
+    private fun renderSel() {
+        val box = selBox ?: return
+        box.removeAllViews()
+        if (selected.isEmpty()) return
+        box.card {
+            label(selected.size.toString() + " " + tr("dipilih", "selected"), 15f, bold = true)
+            hrow {
+                button(tr("Salin", "Copy"), true) { toClip(false) }
+                button(tr("Potong", "Cut"), true) { toClip(true) }
+                button(tr("Hapus", "Delete")) { confirmDelete() }
+            }
+            hrow {
+                button(tr("Lainnya", "More"), true) { moreActions() }
+                button(tr("Batal pilih", "Unselect"), true) {
+                    selected.clear()
+                    renderSel()
+                    renderList()
+                }
+            }
+        }
+    }
+
+    private fun selFiles(): List<File> = selected.map { File(it) }
+
+    // ───────────── membuka berkas ─────────────
+
+    private fun push(f: androidx.fragment.app.Fragment, title: String) {
+        (requireActivity() as MainActivity).push(f, title)
+    }
+
+    private fun open(f: File) {
+        when (FileOps.kindOf(f)) {
+            FileKind.FOLDER -> go(f)
+            FileKind.TEXT -> push(TextEditorFragment.of(f.absolutePath), f.name)
+            FileKind.IMAGE, FileKind.AUDIO, FileKind.VIDEO -> push(MediaPreviewFragment.of(f.absolutePath), f.name)
+            FileKind.ZIP -> actionsFor(
+                f,
+                listOf(
+                    Pair(tr("Ekstrak di sini", "Extract here"), { extract(f) }),
+                    Pair(tr("Detail", "Details"), { details(listOf(f)) }),
+                    Pair(tr("Buka dengan aplikasi lain", "Open with another app"), { FileIntents.open(ctx, f) })
+                )
+            )
+            FileKind.APK -> actionsFor(
+                f,
+                listOf(
+                    Pair(tr("Pasang APK", "Install APK"), { Updater.install(ctx, f) }),
+                    Pair(tr("Detail", "Details"), { details(listOf(f)) })
+                )
+            )
+            else -> actionsFor(
+                f,
+                listOf(
+                    Pair(tr("Buka sebagai teks", "Open as text"), { push(TextEditorFragment.of(f.absolutePath), f.name) }),
+                    Pair(tr("Buka dengan aplikasi lain", "Open with another app"), { FileIntents.open(ctx, f) }),
+                    Pair(tr("Detail", "Details"), { details(listOf(f)) })
+                )
+            )
+        }
+    }
+
+    private fun actionsFor(f: File, acts: List<Pair<String, () -> Unit>>) {
+        Dialogs.choose(ctx, f.name, acts.map { it.first }) { acts[it].second() }
+    }
+
+    // ───────────── pekerjaan latar ─────────────
+
+    private fun <T> work(block: () -> T, onDone: (T) -> Unit) {
+        val act = requireActivity() as MainActivity
+        viewLifecycleOwner.lifecycleScope.launch {
+            act.setBusy(true)
+            try {
+                val r = withContext(Dispatchers.IO) { block() }
+                if (view != null) onDone(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (view != null) Dialogs.result(ctx, false, e.friendly())
+            } finally {
+                act.setBusy(false)
+            }
+        }
+    }
+
+    private fun changed() {
+        (activity as? MainActivity)?.markOthersDirty(this)
+    }
+
+    // ───────────── pencarian ─────────────
+
+    private fun runSearch() {
+        if (query.isEmpty()) {
+            results = null
+            page = 0
+            renderList()
+            return
+        }
+        val q = query
+        val rec = deep
+        work({ FileOps.search(dir, q, rec, st.showHidden) }) { res ->
+            results = res
+            page = 0
+            renderList()
+            if (res.size >= 500) Dialogs.toast(ctx, tr("Hanya 500 hasil pertama yang ditampilkan.", "Only the first 500 results are shown."))
+        }
+    }
+
+    // ───────────── buat baru ─────────────
+
+    private fun newItem() {
+        Dialogs.choose(ctx, tr("Buat baru", "Create new"), listOf(tr("Folder baru", "New folder"), tr("File teks baru", "New text file"))) { i ->
+            if (i == 0) {
+                Dialogs.prompt(ctx, tr("Folder baru", "New folder"), tr("Nama folder", "Folder name")) { name ->
+                    if (name.isNotEmpty()) work({ FileOps.createFolder(dir, name) }) {
+                        changed()
+                        refresh()
+                    }
+                }
+            } else {
+                Dialogs.prompt(ctx, tr("File teks baru", "New text file"), tr("Nama file", "File name"), "catatan.txt") { name ->
+                    if (name.isNotEmpty()) work({ FileOps.createTextFile(dir, name) }) { f ->
+                        changed()
+                        refresh()
+                        push(TextEditorFragment.of(f.absolutePath), f.name)
+                    }
+                }
+            }
+        }
+    }
+
+    // ───────────── salin / potong / tempel ─────────────
+
+    private fun toClip(cut: Boolean) {
+        st.clipPaths = selected.toList()
+        st.clipCut = cut
+        selected.clear()
+        Dialogs.toast(ctx, (if (cut) tr("Dipotong: ", "Cut: ") else tr("Disalin: ", "Copied: ")) + st.clipPaths.size + " item")
+        refresh()
+    }
+
+    private fun paste() {
+        if (st.clipPaths.isEmpty()) {
+            Dialogs.toast(ctx, tr("Papan klip kosong", "Clipboard is empty"))
+            return
+        }
+        val sources = st.clipPaths.map { File(it) }
+        val conflict = sources.any { File(dir, it.name).exists() }
+        if (!conflict) {
+            doPaste(sources, Conflict.RENAME)
+            return
+        }
+        Dialogs.choose(
+            ctx, tr("Sebagian sudah ada di folder ini", "Some already exist in this folder"),
+            listOf(tr("Simpan keduanya (ganti nama)", "Keep both (rename)"), tr("Timpa", "Overwrite"), tr("Lewati", "Skip"))
+        ) { i -> doPaste(sources, Conflict.values()[i]) }
+    }
+
+    private fun doPaste(sources: List<File>, policy: Conflict) {
+        val cut = st.clipCut
+        val target = dir
+        work({ FileOps.paste(sources, target, cut, policy) }) { r ->
+            if (cut && r.done > 0) st.clipPaths = emptyList()
+            changed()
+            val msg = tr("Selesai: ", "Done: ") + r.done + tr(" diproses, ", " processed, ") + r.skipped + tr(" dilewati, ", " skipped, ") + r.failed.size + tr(" gagal.", " failed.")
+            val extra = if (r.failed.isEmpty()) "" else "\n\n" + r.failed.joinToString("\n") { "• $it" }
+            Dialogs.result(ctx, r.failed.isEmpty(), msg + extra)
+            refresh()
+        }
+    }
+
+    // ───────────── hapus ─────────────
+
+    private fun confirmDelete() {
+        val files = selFiles()
+        val repo = RepoStore.active()?.let { File(it.path).canonicalPath }
+        var danger = false
+        if (repo != null) {
+            for (f in files) {
+                val c = f.canonicalPath
+                if (c == repo || repo.startsWith(c + "/") || c == "$repo/.git" || c.startsWith("$repo/.git/")) danger = true
+            }
+        }
+        val names = files.take(5).joinToString("\n") { "• " + it.name } + (if (files.size > 5) "\n…" else "")
+        val warn = if (danger) "\n\n⚠ " + tr("Ini mencakup folder repository aktif atau folder .git; menghapusnya menghilangkan riwayat Git.", "This includes the active repository folder or its .git folder; deleting it erases the Git history.") else ""
+        Dialogs.confirm(
+            ctx, tr("Hapus ", "Delete ") + files.size + " item?",
+            names + "\n\n" + tr("Tidak bisa dikembalikan.", "This cannot be undone.") + warn,
+            tr("Hapus", "Delete")
+        ) {
+            work({
+                var fail = 0
+                for (f in files) if (!FileOps.delete(f)) fail++
+                fail
+            }) { fail ->
+                selected.clear()
+                changed()
+                if (fail > 0) Dialogs.result(ctx, false, fail.toString() + tr(" item gagal dihapus.", " items could not be deleted."))
+                refresh()
+            }
+        }
+    }
+
+    // ───────────── aksi lainnya ─────────────
+
+    private fun moreActions() {
+        val files = selFiles()
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        fun add(label: String, action: () -> Unit) {
+            acts.add(Pair(label, action))
+        }
+        if (files.size == 1) {
+            val f = files[0]
+            add(tr("Ganti nama", "Rename")) { rename(f) }
+            add(tr("Detail", "Details")) { details(files) }
+            add(tr("Salin path", "Copy path")) { copyPath(f) }
+            if (f.isFile) {
+                add(tr("Bagikan", "Share")) { FileIntents.share(ctx, f) }
+                add(tr("Buka dengan aplikasi lain", "Open with another app")) { FileIntents.open(ctx, f) }
+            }
+            if (FileOps.kindOf(f) == FileKind.ZIP) add(tr("Ekstrak di sini", "Extract here")) { extract(f) }
+        } else {
+            add(tr("Detail", "Details")) { details(files) }
+        }
+        add(tr("Kompres ke ZIP", "Compress to ZIP")) { compress(files) }
+        add(tr("Pilih semua di folder ini", "Select all in this folder")) {
+            for (f in shown) selected.add(f.absolutePath)
+            renderSel()
+            renderList()
+        }
+        Dialogs.choose(ctx, selected.size.toString() + " " + tr("dipilih", "selected"), acts.map { it.first }) { acts[it].second() }
+    }
+
+    private fun copyPath(f: File) {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("path", f.absolutePath))
+        Dialogs.toast(ctx, tr("Path disalin.", "Path copied."))
+    }
+
+    private fun rename(f: File) {
+        Dialogs.prompt(ctx, tr("Ganti nama", "Rename"), tr("Nama baru", "New name"), f.name) { name ->
+            if (name.isNotEmpty() && name != f.name) work({ FileOps.rename(f, name) }) {
+                selected.clear()
+                changed()
+                refresh()
+            }
+        }
+    }
+
+    private fun compress(files: List<File>) {
+        val def = (if (files.size == 1) files[0].name else tr("arsip", "archive")) + ".zip"
+        Dialogs.prompt(ctx, tr("Kompres ke ZIP", "Compress to ZIP"), tr("Nama file zip", "Zip file name"), def) { name ->
+            if (name.isNotEmpty()) {
+                val zipName = if (name.endsWith(".zip", true)) name else "$name.zip"
+                val target = dir
+                work({
+                    if (!FileOps.validName(zipName)) throw com.furugit.app.core.common.GitUserError("Nama tidak valid.")
+                    val out = FileOps.uniqueFile(target, zipName)
+                    FileOps.zip(files, out)
+                    out
+                }) { out ->
+                    selected.clear()
+                    changed()
+                    Dialogs.toast(ctx, tr("Dibuat: ", "Created: ") + out.name)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun extract(zip: File) {
+        val target = dir
+        work({
+            val out = FileOps.uniqueFile(target, zip.nameWithoutExtension)
+            FileOps.unzip(zip, out)
+            out
+        }) { out ->
+            selected.clear()
+            changed()
+            Dialogs.toast(ctx, tr("Diekstrak ke ", "Extracted to ") + out.name)
+            refresh()
+        }
+    }
+
+    private fun details(files: List<File>) {
+        work({
+            var n = 0
+            var folders = 0
+            var bytes = 0L
+            for (f in files) {
+                val s = FileOps.stats(f)
+                n += s.files
+                folders += s.folders
+                bytes += s.bytes
+            }
+            Triple(n, folders, bytes)
+        }) { (n, folders, bytes) ->
+            val sb = StringBuilder()
+            if (files.size == 1) {
+                val f = files[0]
+                sb.append(tr("Nama: ", "Name: ")).append(f.name).append("\n")
+                sb.append(tr("Lokasi: ", "Location: ")).append(f.parent ?: "/").append("\n")
+                sb.append(tr("Jenis: ", "Type: ")).append(if (f.isDirectory) tr("Folder", "Folder") else FileOps.mime(f)).append("\n")
+                sb.append(tr("Ukuran: ", "Size: ")).append(fmtBytes(bytes)).append(" (").append(bytes).append(" B)").append("\n")
+                if (f.isDirectory) sb.append(tr("Isi: ", "Contents: ")).append(n).append(tr(" file, ", " files, ")).append(folders).append(tr(" folder", " folders")).append("\n")
+                sb.append(tr("Diubah: ", "Modified: ")).append(fmtTime(f.lastModified())).append("\n")
+                sb.append(tr("Izin: ", "Access: ")).append(if (f.canRead()) tr("baca", "read") else "-").append(if (f.canWrite()) ", " + tr("tulis", "write") else "")
+                if (f.isFile) {
+                    Dialogs.show(
+                        ctx, tr("Detail", "Details"), sb.toString(), null,
+                        listOf(
+                            DBtn(tr("Tutup", "Close")),
+                            DBtn("SHA-256", primary = true, keepOpen = true) { work({ FileOps.sha256(f) }) { h -> Dialogs.info(ctx, "SHA-256", h) } }
+                        )
+                    )
+                    return@work
+                }
+            } else {
+                sb.append(files.size).append(" item").append("\n")
+                sb.append(tr("Total ukuran: ", "Total size: ")).append(fmtBytes(bytes)).append("\n")
+                sb.append(tr("Isi: ", "Contents: ")).append(n).append(tr(" file, ", " files, ")).append(folders).append(tr(" folder", " folders"))
+            }
+            Dialogs.info(ctx, tr("Detail", "Details"), sb.toString())
+        }
+    }
+}

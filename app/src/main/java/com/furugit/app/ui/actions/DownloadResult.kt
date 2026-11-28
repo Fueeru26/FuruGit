@@ -27,7 +27,7 @@ object DownloadResult {
         when (t.state) {
             DownloadTask.OK -> Dialogs.result(
                 act, true, t.message,
-                if (t.apks.isEmpty()) null else DBtn(tr("Instal APK", "Install APK"), true) { installApk(act, t.apks) }
+                if (t.apks.isEmpty()) null else DBtn(tr("Instal APK", "Install APK"), primary = true, keepOpen = true) { installApk(act, t.apks) }
             )
             DownloadTask.FAIL -> Dialogs.result(act, false, t.message)
             else -> Dialogs.toast(act, t.message)

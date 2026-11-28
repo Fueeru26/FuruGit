@@ -1,10 +1,12 @@
 package com.furugit.app.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -18,6 +20,7 @@ import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.L
 import com.furugit.app.core.common.friendly
 import com.furugit.app.core.common.tr
+import com.furugit.app.core.storage.StorageAccess
 import com.furugit.app.data.backup.Backup
 import com.furugit.app.data.preferences.Prefs
 import com.furugit.app.ui.components.BaseFragment
@@ -262,11 +265,28 @@ class AppSettingsFragment : BaseFragment() {
             hint(tr("Artefak .zip diekstrak ke folder bernama artefak di folder output, lalu file .zip dihapus. APK di dalamnya bisa langsung diinstal setelah unduhan selesai.", "Artifact .zip files are extracted into a folder named after the artifact in the output folder, then the .zip is deleted. APKs inside can be installed right after the download."))
         }
 
+        content.title(tr("Pengaturan Izin", "Permission Settings"))
+        content.card {
+            hint(tr("Membuka halaman izin Android untuk FuruGit. Izin akses semua file dibutuhkan agar FuruGit bisa membaca dan menulis repository serta File Manager di penyimpanan.", "Opens the Android permission page for FuruGit. All-files access lets FuruGit read and write repositories and the File Manager in your storage."))
+            button(tr("Izin akses semua file", "All files access")) { StorageAccess.request(requireActivity()) }
+            button(tr("Izin pasang aplikasi", "Install apps permission"), true) { openInstallPermission() }
+        }
+
         content.title(tr("Pengaturan Data", "Data Settings"))
         content.card {
             hint(tr("Cadangkan pengaturan, daftar repository, folder output, dan akun GitHub ke satu file (dilindungi sandi). Setelah aplikasi dihapus dan dipasang ulang, cukup impor file itu.", "Back up your settings, repository list, output folder and GitHub accounts into one file (password protected). After uninstalling and reinstalling the app, just import that file."))
             button(tr("Ekspor Data Aplikasi", "Export App Data")) { startExport() }
             button(tr("Impor Data Aplikasi", "Import App Data"), true) { startImport() }
+        }
+    }
+
+    /** Halaman Android "Pasang aplikasi yang tidak dikenal" untuk FuruGit. */
+    private fun openInstallPermission() {
+        try {
+            val i = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+            startActivity(i)
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
         }
     }
 }

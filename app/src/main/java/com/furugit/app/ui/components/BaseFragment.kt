@@ -97,6 +97,9 @@ abstract class BaseFragment : Fragment() {
         }
     }
 
+    /** Dipanggil saat tombol kembali ditekan; kembalikan true bila layar sudah menanganinya (mis. naik satu folder). */
+    open fun handleBack(): Boolean = false
+
     /** Bangun ulang isi layar. Dipanggil saat layar tampil dan setelah operasi selesai. */
     abstract fun refresh()
 
