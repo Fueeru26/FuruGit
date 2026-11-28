@@ -42,8 +42,8 @@ Antarmuka tersedia dalam **bahasa Indonesia dan Inggris** (mengikuti bahasa sist
 | --- | --- |
 | **Repositori** | Clone dari GitHub, Init repository baru, buka folder repository yang sudah ada (lewat path asli, mis. `/storage/emulated/0/FuruArc/Github/FuruArc`), pilih repository aktif. |
 | **Perubahan** | Status, Stage terpilih / Stage semua, Unstage, Buang perubahan terpilih, diff berwarna, Commit (dengan tombol **Pesan terakhir**), **Commit & Push** (stage, commit, cek remote, push), penyelesaian konflik (Milik saya / Milik remote / Edit manual), Batalkan merge. |
-| **Kelola** | Daftar menu (judul dan keterangan) yang masing-masing membuka halamannya sendiri: **Branch** (branch lokal dan remote; buat, pindah, merge, dan hapus; Stash: simpan, apply, pop, drop, hapus semua) dan **Sinkronisasi** (Fetch, Pull merge atau rebase, Push aman yang selalu fetch dulu dan tidak pernah memaksa, kelola remote). Menu lain akan ditambahkan di sini nanti. |
-| **Aksi** | Run GitHub Actions repo aktif (filter branch / tag), jalankan ulang, buka, hapus run (juga massal), unduh artefak dan log, lihat log, instal APK dari artefak, dan **Jalankan Aksi** untuk memindai `.github/workflows` lalu menjalankan ulang job yang dicentang (mis. debug-apk, unit-tests) tanpa commit baru. *Riwayat commit* (log, Cherry-pick, Revert, Reset soft / mixed / HARD, Tag, salin hash) ada sebagai tombol di bawah tab ini. |
+| **Kelola** | Daftar menu (judul dan keterangan) yang masing-masing membuka halamannya sendiri. Titik merah menandai menu yang perlu diperhatikan. **Branch** (branch lokal dan remote; buat, pindah, merge, hapus; titik saat ada merge belum selesai), **Stash** (simpan, apply, pop, drop, hapus semua; titik selama ada stash), **Riwayat Commit** (log, Cherry-pick, Revert, Reset soft / mixed / HARD, Tag, salin hash), **Sinkronisasi** (Fetch, Pull merge atau rebase, Push aman yang selalu fetch dulu dan tidak pernah memaksa, kelola remote; titik bila ada commit menunggu di-push atau di-pull), **Pengelola PR** (lihat, buat, merge, tutup / buka kembali, dan komentari pull request; titik bila ada PR terbuka), **Masalah** (lihat, buat, komentari, tutup / buka kembali issue; titik bila ada issue terbuka) dan **Ignore & Atribut** (ubah `.gitignore` / `.gitattributes`, tambah pola atau templat, lepas file yang ter-track tetapi ter-ignore; titik bila belum ada `.gitignore`). Pengelola PR dan Masalah butuh token GitHub dengan izin *Pull requests* / *Issues* baca dan tulis. |
+| **Aksi** | Run GitHub Actions repo aktif (filter branch / tag), jalankan ulang, buka, hapus run (juga massal), unduh artefak dan log, lihat log, instal APK dari artefak, dan **Jalankan Aksi** untuk memindai `.github/workflows` lalu menjalankan ulang job yang dicentang (mis. debug-apk, unit-tests) tanpa commit baru. |
 
 ### Kelola run
 
@@ -61,7 +61,6 @@ Tab **Aksi** adalah konsol GitHub Actions mini. Daftar run repository aktif diba
 - **Hapus run**: hapus satu run, atau **Hapus massal** run gagal, run lebih lama dari 7 atau 30 hari, atau semua run yang sudah selesai. FuruGit menampilkan jumlah yang cocok dan meminta konfirmasi lebih dulu.
 - **Buka di GitHub**: buka halaman run di browser.
 - **Notifikasi**: bila *Aktifkan Notifikasi* menyala, notifikasi memberi tahu saat run selesai, bahkan setelah kamu keluar dari tab Aksi (diperiksa tiap 15 detik selama ada run aktif, dan berhenti bila Android mematikan aplikasi).
-- **Riwayat commit** ada sebagai tombol di bagian bawah tab.
 
 Pengaturan unduhan ada di **Pengaturan > Pengaturan Aplikasi > Pengaturan Unduhan**: folder output (wajib diatur sebelum unduhan pertama), *Aktifkan Notifikasi*, dan *Ekstrak Artefak Otomatis*.
 
@@ -87,9 +86,11 @@ Perintah Git dan tombolnya:
 | `git commit` | Perubahan > Commit |
 | `git add` + `commit` + `push` | Perubahan > Commit & Push |
 | `git branch` / `git switch` / `git merge` | Tab Kelola › Branch |
-| `git stash` | Kelola › Branch > Stash perubahan |
+| `git stash` | Tab Kelola › Stash |
 | `git fetch` / `pull` / `push` / `remote` | Tab Kelola › Sinkronisasi |
-| `git log` / `reset` / `revert` / `cherry-pick` / `tag` | Tab Aksi › Riwayat commit |
+| `git log` / `reset` / `revert` / `cherry-pick` / `tag` | Tab Kelola › Riwayat Commit |
+| Pull request / issue | Tab Kelola › Pengelola PR / Masalah |
+| `.gitignore` / `.gitattributes` | Tab Kelola › Ignore & Atribut |
 
 **Konfirmasi sebelum setiap aksi.** Tombol yang mengeksekusi sesuatu (stage, commit, commit & push, fetch, pull, push, pindah branch, apply / pop stash, reset, push atau hapus tag, selesaikan konflik, init, simpan identitas, login GitHub) membuka jendela konfirmasi lebih dulu.
 

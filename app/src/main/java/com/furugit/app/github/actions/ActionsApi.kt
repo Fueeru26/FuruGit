@@ -1,8 +1,6 @@
 package com.furugit.app.github.actions
 
-import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.L
-import com.furugit.app.github.auth.AuthStore
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -17,14 +15,7 @@ object ActionsApi {
 
     private val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
-    fun refFor(remoteUrl: String?): GhRepo {
-        if (remoteUrl == null) throw GitUserError("Repository ini belum punya remote.")
-        val m = Regex("""github\.com[/:]([^/]+)/([^/]+?)(?:\.git)?/?$""", RegexOption.IGNORE_CASE).find(remoteUrl.trim())
-            ?: throw GitUserError("Fitur Aksi hanya untuk repository di github.com.")
-        val acc = AuthStore.accountFor(remoteUrl)
-            ?: throw GitUserError("Belum ada akun GitHub. Tambahkan di Pengaturan › Pengaturan Github (token butuh izin Actions).")
-        return GhRepo(m.groupValues[1], m.groupValues[2], acc.token)
-    }
+    fun refFor(remoteUrl: String?): GhRepo = GhRest.repoFor(remoteUrl, "Aksi", "Actions")
 
     private fun parseRun(o: JSONObject) = WorkflowRun(
         id = o.getLong("id"),

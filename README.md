@@ -42,8 +42,8 @@ The interface is available in **Indonesian and English** (it follows the system 
 | --- | --- |
 | **Repositories** | Clone from GitHub, Init a new repository, open an existing repository folder (by real path, for example `/storage/emulated/0/FuruArc/Github/FuruArc`), choose the active repository. |
 | **Changes** | Status, Stage selected / Stage all, Unstage, Discard selected changes, coloured diff, Commit (with a **Last message** button), **Commit & Push** (stage, commit, check the remote, push), conflict resolution (Mine / Theirs / manual Edit), Abort merge. |
-| **Manage** | A list of menus (title and description) that open their own page: **Branch** (local and remote branches; create, switch, merge and delete; Stash: save, apply, pop, drop, delete all) and **Synchronization** (Fetch, Pull with merge or rebase, safe Push that always fetches first and never forces, manage remotes). More menus will be added here later. |
-| **Actions** | GitHub Actions runs of the active repo (filter by branch / tag), re-run, open and delete runs (also in bulk), download artifacts and logs, view logs, install an APK from an artifact, and **Run Actions** to scan `.github/workflows` and re-run ticked jobs (e.g. debug-apk, unit-tests) without a new commit. *Commit history* (log, Cherry-pick, Revert, Reset soft / mixed / HARD, Tags, copy a hash) is a button at the bottom of this tab. |
+| **Manage** | A list of menus (title and description) that open their own page. A red dot marks a menu that needs attention. **Branch** (local and remote branches; create, switch, merge, delete; dot while a merge is unfinished), **Stash** (save, apply, pop, drop, delete all; dot while stashes exist), **Commit History** (log, Cherry-pick, Revert, Reset soft / mixed / HARD, Tags, copy a hash), **Synchronization** (Fetch, Pull with merge or rebase, safe Push that always fetches first and never forces, manage remotes; dot when commits are waiting to be pushed or pulled), **PR Manager** (list, create, merge, close / reopen and comment on pull requests; dot when open PRs exist), **Issues** (list, create, comment, close / reopen; dot when open issues exist) and **Ignore & Attributes** (edit `.gitignore` / `.gitattributes`, add patterns or templates, untrack files that are tracked but ignored; dot when there is no `.gitignore`). PR Manager and Issues need a GitHub token with *Pull requests* / *Issues* read and write. |
+| **Actions** | GitHub Actions runs of the active repo (filter by branch / tag), re-run, open and delete runs (also in bulk), download artifacts and logs, view logs, install an APK from an artifact, and **Run Actions** to scan `.github/workflows` and re-run ticked jobs (e.g. debug-apk, unit-tests) without a new commit. |
 
 ### Manage runs
 
@@ -61,7 +61,6 @@ The **Actions** tab is a small GitHub Actions console. It reads the runs of the 
 - **Delete runs**: delete one run, or **Bulk delete** failed runs, runs older than 7 or 30 days, or all finished runs. FuruGit shows how many runs match and asks for confirmation first.
 - **Open on GitHub**: open the run page in the browser.
 - **Notifications**: with *Enable Notifications* on, a notification tells you when a run finishes, even after you leave the Actions tab (it checks every 15 seconds while a run is active, and stops if Android kills the app).
-- **Commit history** is a button at the bottom of the tab.
 
 Download settings are in **Settings > App Settings > Download Settings**: the output folder (required before the first download), *Enable Notifications* and *Auto-extract Artifacts*.
 
@@ -87,9 +86,11 @@ Git commands and their buttons:
 | `git commit` | Changes > Commit |
 | `git add` + `commit` + `push` | Changes > Commit & Push |
 | `git branch` / `git switch` / `git merge` | Manage tab › Branch |
-| `git stash` | Manage › Branch > Stash changes |
+| `git stash` | Manage tab › Stash |
 | `git fetch` / `pull` / `push` / `remote` | Manage tab › Synchronization |
-| `git log` / `reset` / `revert` / `cherry-pick` / `tag` | Actions tab › Commit history |
+| `git log` / `reset` / `revert` / `cherry-pick` / `tag` | Manage tab › Commit History |
+| Pull requests / issues | Manage tab › PR Manager / Issues |
+| `.gitignore` / `.gitattributes` | Manage tab › Ignore & Attributes |
 
 **Confirmation before every action.** Buttons that execute something (stage, commit, commit & push, fetch, pull, push, switch branch, stash apply / pop, reset, push or delete a tag, resolve a conflict, init, save identity, GitHub login) open a confirmation window first.
 

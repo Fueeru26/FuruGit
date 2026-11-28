@@ -37,7 +37,6 @@ import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.rowCard
-import com.furugit.app.ui.history.HistoryFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -114,9 +113,6 @@ class ActionsFragment : BaseFragment() {
                     list.hint(tr("Menampilkan maksimal 30 run terbaru. Ketuk run untuk jalankan ulang, unduh, buka, atau hapus.", "Showing the 30 latest runs. Tap a run to re-run, download, open or delete it."))
                     list.button(tr("Hapus massal run", "Bulk delete runs"), true) { bulkDelete(gh) }
                 }
-                list.button(tr("Riwayat commit", "Commit history"), true) {
-                    (requireActivity() as MainActivity).push(HistoryFragment(), tr("Riwayat commit", "Commit history"))
-                }
                 // run yang sedang berjalan: muat ulang otomatis tiap 8 detik, dan dipantau untuk notifikasi
                 pollJob?.cancel()
                 if (runs.any { it.status != "completed" }) {
@@ -138,9 +134,6 @@ class ActionsFragment : BaseFragment() {
                     list.removeAllViews()
                     list.hint(e.friendly())
                     list.button(tr("Coba lagi", "Retry")) { refresh() }
-                    list.button(tr("Riwayat commit", "Commit history"), true) {
-                        (requireActivity() as MainActivity).push(HistoryFragment(), tr("Riwayat commit", "Commit history"))
-                    }
                 }
             } finally {
                 if (!quiet) act.setBusy(false)

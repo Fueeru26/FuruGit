@@ -6,7 +6,7 @@ All notable changes to FuruGit are listed here. The version number is only raise
 
 This section is a standing note, not part of any version. Follow it when revising the code in any session.
 
-**Rule: keep to this layout.** The big files (`GitEngine.kt`, `Actions.kt`, `SettingsPages.kt`, `Glass.kt`, `Ui.kt`) were already split into it, so put new code in the matching folder, one responsibility per file, and package name = folder path. Split a file again once it grows large. `ui/manage/` (the Manage tab menu list) is an addition to the layout below, and `App.kt`, `CrashActivity.kt` and `CrashHandler.kt` stay in the root package.
+**Rule: keep to this layout.** The big files (`GitEngine.kt`, `Actions.kt`, `SettingsPages.kt`, `Glass.kt`, `Ui.kt`) were already split into it, so put new code in the matching folder, one responsibility per file, and package name = folder path. Split a file again once it grows large. `ui/manage/` (the Manage tab menu list), `ui/stash/`, `ui/pullrequests/`, `ui/issues/`, `ui/ignore/`, `git/ignore/`, `github/pullrequests/` and `github/issues/` are additions to the layout below (add a folder like these for every new Manage menu), and `App.kt`, `CrashActivity.kt` and `CrashHandler.kt` stay in the root package.
 
 Target layout of `com.furugit.app`:
 
@@ -61,6 +61,10 @@ Old layout (before 1.02): only `data/`, `git/` and `ui/`. `GitEngine` became one
 ### Changed
 - The bottom navigation now has **4 tabs** instead of 5: **Repositories** (no longer shortened to "Repo"), **Changes**, **Manage** and **Actions**.
 - The new **Manage** tab is a list of menus (title and description, same style as FuruArc's menu list). **Branch** and **Synchronization** (was "Sync") moved here and open as their own pages with a back button; their content is unchanged. More menus can be added to this list later.
+- **Manage** now lists seven menus, each opening its own page: **Branch**, **Stash** (split out of Branch), **Commit History** (moved here from the Actions tab), **Synchronization**, and the new **PR Manager**, **Issues** and **Ignore & Attributes**.
+- **PR Manager**: list pull requests by status, create one (head and base branch), view details with comments, merge (merge commit, squash or rebase), close / reopen, comment, open on GitHub. **Issues**: list by status, create, view details with comments, comment, close / reopen, open on GitHub. Both need a GitHub token with *Pull requests* / *Issues* read and write.
+- **Ignore & Attributes**: edit `.gitignore` and `.gitattributes`, add one pattern or a template (Android / Gradle, Node.js, Python; line endings, binary files), and untrack files that are already tracked but match the ignore rules.
+- Red dot on Manage menus: Branch (merge or conflicts unfinished), Stash (stashes exist), Synchronization (commits to push or pull), PR Manager (open PRs), Issues (open issues), Ignore & Attributes (no `.gitignore`). The PR and issue checks run in the background and are skipped silently without internet or a GitHub account.
 - Source files reorganized into the package layout described in the Code structure guide above (no behaviour change).
 - Guide, README and FAQ now point to *Manage › Branch* and *Manage › Synchronization*.
 

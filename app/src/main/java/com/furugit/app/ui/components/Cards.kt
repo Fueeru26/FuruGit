@@ -52,7 +52,8 @@ fun LinearLayout.rowCard(
     onClick: (() -> Unit)? = null,
     onLong: (() -> Unit)? = null,
     badge: Badge? = null,
-    titleBadge: Badge? = null
+    titleBadge: Badge? = null,
+    dot: MenuDot? = null
 ): LinearLayout {
     var col: LinearLayout? = null
     glassCard(true, onClick, onLong) {
@@ -68,6 +69,17 @@ fun LinearLayout.rowCard(
         iv.setImageResource(iconRes)
         iv.imageTintList = ColorStateList.valueOf(pal.onGrad)
         box.addView(iv, FrameLayout.LayoutParams(context.dp(24), context.dp(24), Gravity.CENTER))
+        if (dot != null) {
+            // titik merah di pojok kanan atas kotak ikon; dinyalakan / dimatikan lewat MenuDot.set
+            val d = context.redDot(10)
+            (d.layoutParams as FrameLayout.LayoutParams).apply {
+                gravity = Gravity.TOP or Gravity.END
+                topMargin = context.dp(3)
+                marginEnd = context.dp(3)
+            }
+            box.addView(d)
+            dot.attach(d)
+        }
         row.addView(box, LinearLayout.LayoutParams(context.dp(48), context.dp(48)))
         val divider = View(context)
         divider.setBackgroundColor(pal.divider)
@@ -108,6 +120,22 @@ fun LinearLayout.rowCard(
         col = c
     }
     return col!!
+}
+
+/** Titik merah pada kartu menu: dipasang oleh [rowCard], lalu dinyalakan / dimatikan kapan saja lewat [set]. */
+class MenuDot {
+    private var view: View? = null
+    private var on = false
+
+    fun set(visible: Boolean) {
+        on = visible
+        view?.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
+    internal fun attach(v: View) {
+        view = v
+        v.visibility = if (on) View.VISIBLE else View.GONE
+    }
 }
 
 /** Satu kotak menu pada grid. [dot] diisi [tileGrid]: titik merah di pojok kanan atas ikon (disembunyikan sampai dibutuhkan). */
