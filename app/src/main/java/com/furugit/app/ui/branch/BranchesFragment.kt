@@ -18,6 +18,7 @@ import com.furugit.app.ui.components.button
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.rowCard
+import com.furugit.app.ui.components.space
 import com.furugit.app.ui.components.title
 
 class BranchesFragment : BaseFragment() {
@@ -25,6 +26,7 @@ class BranchesFragment : BaseFragment() {
         content.removeAllViews()
         val r = needRepo() ?: return
         content.label(r.name, 16f, bold = true)
+        content.space(8)
         content.button("Branch baru") { newBranch(r) }
         val body = LinearLayout(ctx)
         body.orientation = LinearLayout.VERTICAL

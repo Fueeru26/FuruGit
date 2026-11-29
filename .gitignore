@@ -18,6 +18,8 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+# ...kecuali kunci debug tetap (bukan rahasia; supaya APK debug bisa saling memperbarui)
+!app/debug.keystore
 
 # OS
 .DS_Store

@@ -6,9 +6,11 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
@@ -79,6 +81,17 @@ private fun LinearLayout.switchRow(text: String, checked: Boolean, onChange: (Bo
 }
 
 class AppSettingsFragment : BaseFragment() {
+    companion object {
+        /** [section] "download" membuka halaman ini langsung di bagian Pengaturan Unduhan. */
+        fun of(section: String): AppSettingsFragment {
+            val f = AppSettingsFragment()
+            val b = android.os.Bundle()
+            b.putString("section", section)
+            f.arguments = b
+            return f
+        }
+    }
+
 
     private var pendingPassword = ""
 
@@ -240,7 +253,12 @@ class AppSettingsFragment : BaseFragment() {
             }
         }
 
-        content.title(tr("Pengaturan Unduhan", "Download Settings"))
+        val dlTitle = content.title(tr("Pengaturan Unduhan", "Download Settings"))
+        if (arguments?.getString("section") == "download") {
+            arguments?.remove("section")
+            val sv = content.parent as? android.widget.ScrollView
+            sv?.post { sv.smoothScrollTo(0, dlTitle.top) }
+        }
         content.card {
             val pal = Pal.of(context)
             sectionLabel(tr("Folder Output", "Output Folder"))

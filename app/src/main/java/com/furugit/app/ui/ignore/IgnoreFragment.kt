@@ -18,6 +18,7 @@ import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.input
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.rowCard
+import com.furugit.app.ui.components.space
 import com.furugit.app.ui.components.title
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -29,6 +30,7 @@ class IgnoreFragment : BaseFragment() {
         content.removeAllViews()
         val r = needRepo() ?: return
         content.label(r.name, 16f, bold = true)
+        content.space(8)
         fileCard(r, GitIgnore.IGNORE, tr("Pola file dan folder yang tidak dilacak Git.", "Patterns of files and folders Git does not track."))
         fileCard(r, GitIgnore.ATTRIBUTES, tr("Aturan per jenis file, mis. akhir baris atau berkas biner.", "Per-file-type rules, such as line endings or binary files."))
         content.title(tr("File ter-track yang ter-ignore", "Tracked but ignored files"))

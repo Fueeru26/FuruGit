@@ -102,6 +102,7 @@ object Dialogs {
         }
         if (buttons.isNotEmpty()) root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(20) })
         dlg.show()
+        Keyboard.install(dlg, root)
         return dlg
     }
 

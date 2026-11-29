@@ -27,6 +27,7 @@ import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.onChange
 import com.furugit.app.ui.components.rowCard
 import com.furugit.app.ui.components.space
+import com.furugit.app.ui.sync.SyncFragment
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ class RepoFragment : BaseFragment() {
                 r.path,
                 onClick = {
                     if (isActive) {
-                        (requireActivity() as MainActivity).openTab(R.id.nav_changes)
+                        activeTap(r)
                     } else {
                         RepoStore.activePath = r.path
                         refresh()
@@ -75,7 +76,46 @@ class RepoFragment : BaseFragment() {
             }
         }
         content.space(12)
-        content.hint("Tap = jadikan aktif · tap repo aktif = buka tab Perubahan · tekan lama = hapus dari daftar (file di HP tidak dihapus).")
+        content.hint(
+            tr(
+                "Tap = jadikan aktif · tap repo aktif = buka tab Perubahan (atau Init / tambah Remote bila belum ada) · tekan lama = hapus dari daftar (file di HP tidak dihapus).",
+                "Tap = make active · tap the active repo = open the Changes tab (or Init / add a Remote if missing) · long-press = remove from the list (files on the phone are not deleted)."
+            )
+        )
+    }
+
+    /**
+     * Tap pada repo aktif: bila folder belum punya .git muncul jendela Init; bila sudah ada .git tetapi belum punya remote,
+     * buka menu Sinkronisasi untuk menambah Remote; selain itu buka tab Perubahan.
+     */
+    private fun activeTap(r: RepoEntry) {
+        val dir = File(r.path)
+        val act = requireActivity() as MainActivity
+        if (!File(dir, ".git").exists()) {
+            Dialogs.confirm(
+                ctx, tr("Bukan repository Git", "Not a Git repository"),
+                tr("Folder ini belum punya .git. Jalankan Init di sini?", "This folder has no .git yet. Run Init here?"), "Init"
+            ) {
+                git("Init ${dir.name}", { GitRepository.initRepo(dir) }) { refresh() }
+            }
+            return
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val noRemote = try {
+                GitRepository.use(r.path) { g -> GitRemote.remotes(g).isEmpty() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                false
+            }
+            if (view == null) return@launch
+            if (noRemote) {
+                Dialogs.toast(ctx, tr("Belum ada remote. Tambahkan di Sinkronisasi.", "No remote yet. Add one in Synchronization."))
+                act.push(SyncFragment(), tr("Sinkronisasi", "Synchronization"))
+            } else {
+                act.openTab(R.id.nav_changes)
+            }
+        }
     }
 
     /**

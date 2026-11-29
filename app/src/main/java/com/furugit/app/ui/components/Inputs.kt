@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.furugit.app.core.common.tr
+import com.google.android.material.textfield.TextInputLayout
 
 fun EditText.onChange(block: (String) -> Unit) {
     addTextChangedListener(object : TextWatcher {
@@ -154,4 +155,20 @@ fun LinearLayout.dropdown(options: List<String>, selected: Int, onPick: (Int) ->
     }
     addView(box, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = gap(10) })
     return box
+}
+
+/** TextInputLayout pembungkus kolom teks yang dibuat oleh [input]. */
+fun EditText.inputLayout(): com.google.android.material.textfield.TextInputLayout? {
+    var v: View? = this
+    while (v != null && v !is com.google.android.material.textfield.TextInputLayout) v = v.parent as? View
+    return v as? com.google.android.material.textfield.TextInputLayout
+}
+
+/** Ikon di ujung kanan kolom teks (mis. Cari); ketuk ikon menjalankan [onClick]. */
+fun EditText.endIcon(iconRes: Int, onClick: () -> Unit) {
+    val til = inputLayout() ?: return
+    til.endIconMode = com.google.android.material.textfield.TextInputLayout.END_ICON_CUSTOM
+    til.endIconDrawable = androidx.appcompat.content.res.AppCompatResources.getDrawable(context, iconRes)
+    til.setEndIconTintList(android.content.res.ColorStateList.valueOf(Pal.of(context).accent))
+    til.setEndIconOnClickListener { onClick() }
 }

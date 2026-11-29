@@ -74,7 +74,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(files, branch, stash, history, sync, prs, issues, ignore)) {
+        for (m in listOf(files, sync, branch, stash, prs, history, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

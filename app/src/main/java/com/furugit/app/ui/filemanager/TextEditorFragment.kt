@@ -72,6 +72,7 @@ class TextEditorFragment : BaseFragment() {
     private var hits: List<IntArray> = emptyList()
     private var hitPos = -1
     private var bodyBox: LinearLayout? = null
+    private var actionBox: LinearLayout? = null
     private var status: TextView? = null
     private var viewTv: TextView? = null
     private var lineOffsets = IntArray(0)
@@ -156,10 +157,11 @@ class TextEditorFragment : BaseFragment() {
             addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
             status = hint("")
         }
-        val bb = LinearLayout(ctx)
-        bb.orientation = LinearLayout.VERTICAL
-        content.addView(bb, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
-        bodyBox = bb
+        bodyBox = content.card { }
+        val ab = LinearLayout(ctx)
+        ab.orientation = LinearLayout.VERTICAL
+        content.addView(ab, LinearLayout.LayoutParams(MATCH, WRAP))
+        actionBox = ab
         renderBody()
     }
 
@@ -183,15 +185,17 @@ class TextEditorFragment : BaseFragment() {
 
     private fun renderBody() {
         val box = bodyBox ?: return
+        val act = actionBox ?: return
         box.removeAllViews()
+        act.removeAllViews()
         val pages = pageCount()
         page = page.coerceIn(0, pages - 1)
         val from = page * pageSize
         val to = minOf(lines.size, from + pageSize)
-        if (editing) renderEdit(box, from, to) else renderView(box, from, to, pages)
+        if (editing) renderEdit(box, act, from, to) else renderView(box, act, from, to, pages)
     }
 
-    private fun renderView(box: LinearLayout, from: Int, to: Int, pages: Int) {
+    private fun renderView(box: LinearLayout, act: LinearLayout, from: Int, to: Int, pages: Int) {
         val pal = Pal.of(ctx)
         if (pages > 1) box.pageNav(page, pages) { np ->
             page = np
@@ -233,7 +237,7 @@ class TextEditorFragment : BaseFragment() {
             renderBody()
             scrollTop()
         }
-        box.hrow {
+        act.hrow {
             if (canEdit) button(tr("Edit halaman", "Edit page")) {
                 editing = true
                 dirty = false
@@ -241,7 +245,7 @@ class TextEditorFragment : BaseFragment() {
             }
             button(tr("Ke baris…", "Go to line…"), true) { goToLine() }
         }
-        box.hrow {
+        act.hrow {
             button(tr("Salin halaman", "Copy page"), true) {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("text", lines.subList(from, to).joinToString("\n")))
@@ -249,11 +253,11 @@ class TextEditorFragment : BaseFragment() {
             }
             button(tr("Buka dengan aplikasi lain", "Open with another app"), true) { FileIntents.open(ctx, file) }
         }
-        if (!file.canWrite()) box.hint(tr("Berkas ini hanya-baca.", "This file is read-only."))
-        else if (file.length() > FileOps.MAX_EDIT) box.hint(tr("Berkas lebih dari 5 MB: hanya pratinjau.", "File is over 5 MB: preview only."))
+        if (!file.canWrite()) act.hint(tr("Berkas ini hanya-baca.", "This file is read-only."))
+        else if (file.length() > FileOps.MAX_EDIT) act.hint(tr("Berkas lebih dari 5 MB: hanya pratinjau.", "File is over 5 MB: preview only."))
     }
 
-    private fun renderEdit(box: LinearLayout, from: Int, to: Int) {
+    private fun renderEdit(box: LinearLayout, act: LinearLayout, from: Int, to: Int) {
         box.hint(tr("Mengedit baris ${from + 1}–$to. \"Simpan halaman\" menulis seluruh berkas.", "Editing lines ${from + 1}–$to. \"Save page\" writes the whole file."))
         val et = box.input(tr("Isi halaman", "Page text"), lines.subList(from, to).joinToString("\n"), true)
         et.minLines = 12
@@ -262,7 +266,7 @@ class TextEditorFragment : BaseFragment() {
         et.textSize = 12f
         et.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         et.onChange { dirty = true }
-        box.hrow {
+        act.hrow {
             button(tr("Batal", "Cancel"), true) { handleBack() }
             button(tr("Simpan halaman", "Save page")) { savePage(et.text.toString(), from, to) }
         }

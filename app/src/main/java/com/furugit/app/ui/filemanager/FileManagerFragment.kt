@@ -3,6 +3,9 @@ package com.furugit.app.ui.filemanager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -26,12 +29,17 @@ import com.furugit.app.github.releases.Updater
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.DBtn
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.FuruIconButton
+import com.furugit.app.ui.components.Keyboard
 import com.furugit.app.ui.components.MATCH
+import com.furugit.app.ui.components.Pal
+import com.furugit.app.ui.components.SortArrowsDrawable
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.button
 import com.furugit.app.ui.components.card
 import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.dropdown
+import com.furugit.app.ui.components.endIcon
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.input
@@ -63,6 +71,8 @@ class FileManagerFragment : BaseFragment() {
     private var shown: List<File> = emptyList()
     private var selBox: LinearLayout? = null
     private var listBox: LinearLayout? = null
+    private var showSort = false
+    private var showSearch = false
 
     override fun refresh() {
         content.removeAllViews()
@@ -88,15 +98,100 @@ class FileManagerFragment : BaseFragment() {
             label(dir.absolutePath, 13f, mono = true)
             hint(tr("Ketuk untuk pindah ke folder induk.", "Tap to jump to a parent folder."))
         }
-        content.hrow {
-            button(tr("Naik", "Up"), true) { goUp() }
-            button(tr("Penyimpanan", "Storage"), true) { go(FileOps.storageRoot()) }
-            button(tr("Repo aktif", "Active repo"), true) {
-                val r = RepoStore.active()
-                if (r == null) Dialogs.toast(ctx, tr("Belum ada repository aktif", "No active repository"))
-                else go(File(r.path))
-            }
+
+        // baris ikon: Naik, Penyimpanan, Repo GitHub, Urutkan, Cari
+        var sortPanel: LinearLayout? = null
+        var searchPanel: LinearLayout? = null
+        val iconRow = content.hrow {}
+        iconRow.clipChildren = false
+        fun iconBtn(res: Int, desc: String, onClick: (FuruIconButton) -> Unit): FuruIconButton {
+            val b = FuruIconButton(ctx)
+            b.setIconRes(res)
+            b.contentDescription = desc
+            b.setOnClickListener { onClick(b) }
+            iconRow.addView(b, LinearLayout.LayoutParams(0, ctx.dp(52), 1f).apply { if (iconRow.childCount > 0) marginStart = ctx.dp(10) })
+            return b
         }
+        iconBtn(R.drawable.ic_up, tr("Naik", "Up")) { goUp() }
+        iconBtn(R.drawable.ic_folder, tr("Penyimpanan", "Storage")) { go(FileOps.storageRoot()) }
+        iconBtn(R.drawable.ic_github, tr("Repo aktif", "Active repo")) {
+            val r = RepoStore.active()
+            if (r == null) Dialogs.toast(ctx, tr("Belum ada repository aktif", "No active repository")) else go(File(r.path))
+        }
+        iconBtn(R.drawable.ic_sort, tr("Urutkan", "Sort")) { b ->
+            showSort = !showSort
+            b.active = showSort
+            sortPanel?.visibility = if (showSort) View.VISIBLE else View.GONE
+        }.active = showSort
+        iconBtn(R.drawable.ic_search, tr("Cari", "Search")) { b ->
+            showSearch = !showSearch
+            b.active = showSearch
+            searchPanel?.visibility = if (showSearch) View.VISIBLE else View.GONE
+        }.active = showSearch
+
+        // panel urutkan (muncul di bawah ikon)
+        sortPanel = content.card {
+            val row = LinearLayout(context)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            val names = listOf(tr("Nama", "Name"), tr("Ukuran", "Size"), tr("Tanggal diubah", "Date modified"), tr("Jenis", "Type"))
+            val dd = row.dropdown(names, FileSort.values().indexOf(st.sort)) { i ->
+                st.sort = FileSort.values()[i]
+                page = 0
+                renderList()
+            }
+            (dd.layoutParams as LinearLayout.LayoutParams).apply {
+                width = 0
+                weight = 1f
+                topMargin = 0
+            }
+            val pal = Pal.of(context)
+            val ab = FuruIconButton(context)
+            fun arrows() = ab.setIconDrawable(SortArrowsDrawable(pal.accent, pal.muted, st.asc))
+            arrows()
+            ab.contentDescription = tr("Urutan naik / turun", "Ascending / descending")
+            ab.setOnClickListener {
+                st.asc = !st.asc
+                arrows()
+                page = 0
+                renderList()
+            }
+            row.addView(ab, LinearLayout.LayoutParams(context.dp(52), context.dp(52)).apply { marginStart = context.dp(10) })
+            addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+            val cb = CheckBox(context)
+            cb.text = tr("Tampilkan file titik", "Show dotfiles")
+            cb.isChecked = st.showHidden
+            cb.setOnCheckedChangeListener { _, on ->
+                st.showHidden = on
+                page = 0
+                renderList()
+            }
+            addView(cb)
+        }
+        sortPanel?.visibility = if (showSort) View.VISIBLE else View.GONE
+
+        // panel cari (muncul di bawah ikon)
+        searchPanel = content.card {
+            val cb = CheckBox(context)
+            cb.text = tr("Termasuk subfolder", "Include subfolders")
+            cb.isChecked = deep
+            val et = input(tr("Cari file atau folder", "Search files or folders"), query)
+            et.imeOptions = EditorInfo.IME_ACTION_SEARCH
+            val doSearch = {
+                query = et.text.toString().trim()
+                deep = cb.isChecked
+                Keyboard.release(et, content.rootView.findViewById(android.R.id.content))
+                runSearch()
+            }
+            et.setOnEditorActionListener { _, _, _ ->
+                doSearch()
+                true
+            }
+            et.endIcon(R.drawable.ic_search) { doSearch() }
+            addView(cb)
+        }
+        searchPanel?.visibility = if (showSearch) View.VISIBLE else View.GONE
+
         content.hrow {
             button(tr("Baru", "New")) { newItem() }
             val clip = st.clipPaths.size
@@ -107,56 +202,11 @@ class FileManagerFragment : BaseFragment() {
             if (clip == 0) b.setDimmed(true)
         }
 
-        content.card {
-            sectionLabel(tr("Urutkan", "Sort"))
-            val names = listOf(tr("Nama", "Name"), tr("Ukuran", "Size"), tr("Tanggal diubah", "Date modified"), tr("Jenis", "Type"))
-            dropdown(names, FileSort.values().indexOf(st.sort)) { i ->
-                st.sort = FileSort.values()[i]
-                page = 0
-                renderList()
-            }
-            hrow {
-                button(if (st.asc) "↑ " + tr("A–Z / kecil dulu", "A–Z / smallest first") else "↓ " + tr("Z–A / besar dulu", "Z–A / largest first"), true) {
-                    st.asc = !st.asc
-                    refresh()
-                }
-                button(if (st.showHidden) tr("Sembunyikan file titik", "Hide dotfiles") else tr("Tampilkan file titik", "Show dotfiles"), true) {
-                    st.showHidden = !st.showHidden
-                    page = 0
-                    refresh()
-                }
-            }
-        }
-
-        content.card {
-            val et = input(tr("Cari file atau folder", "Search files or folders"), query)
-            val cb = CheckBox(context)
-            cb.text = tr("Termasuk subfolder", "Include subfolders")
-            cb.isChecked = deep
-            addView(cb)
-            hrow {
-                button(tr("Cari", "Search")) {
-                    query = et.text.toString().trim()
-                    deep = cb.isChecked
-                    runSearch()
-                }
-                button(tr("Hapus pencarian", "Clear search"), true) {
-                    query = ""
-                    results = null
-                    page = 0
-                    refresh()
-                }
-            }
-        }
-
         val sb = LinearLayout(ctx)
         sb.orientation = LinearLayout.VERTICAL
         content.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
         selBox = sb
-        val lb = LinearLayout(ctx)
-        lb.orientation = LinearLayout.VERTICAL
-        lb.clipChildren = false
-        content.addView(lb, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
+        val lb = content.card { }
         listBox = lb
         renderSel()
         renderList()

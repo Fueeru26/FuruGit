@@ -11,8 +11,10 @@ import android.os.Looper
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -42,6 +44,7 @@ import com.furugit.app.ui.components.EntranceClock
 import com.furugit.app.ui.components.Fonts
 import com.furugit.app.ui.components.GlassCard
 import com.furugit.app.ui.components.GlassNav
+import com.furugit.app.ui.components.Keyboard
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.PageTransitions
 import com.furugit.app.ui.components.Pal
@@ -164,11 +167,18 @@ class MainActivity : AppCompatActivity() {
             nav.select(tabIndex, false)
         }
         updateChrome()
+        findViewById<View>(android.R.id.content).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            defaultFocusHighlightEnabled = false
+        }
         root.viewTreeObserver.addOnGlobalLayoutListener {
             val v = ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
             if (v != imeVisible) {
                 imeVisible = v
                 updateNav()
+                // keyboard ditutup (mis. tombol kembali): kolom teks kembali ke tampilan biasa
+                if (!v) (currentFocus as? android.widget.EditText)?.let { Keyboard.release(it, findViewById(android.R.id.content)) }
             }
         }
 
@@ -189,6 +199,11 @@ class MainActivity : AppCompatActivity() {
         UpdateChecker.autoCheck(this)
 
         if (savedInstanceState == null && !StorageAccess.hasAccess(this)) askStorage()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        Keyboard.handleTouch(currentFocus, ev, findViewById(android.R.id.content))
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -2,16 +2,21 @@ package com.furugit.app.ui.filemanager
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.media.ExifInterface
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.VideoView
 import androidx.lifecycle.lifecycleScope
 import com.furugit.app.MainActivity
 import com.furugit.app.core.common.GitUserError
@@ -26,6 +31,7 @@ import com.furugit.app.ui.components.Fonts
 import com.furugit.app.ui.components.FuruButton
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.Pal
+import com.furugit.app.ui.components.VideoTextureView
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.ZoomImageView
 import com.furugit.app.ui.components.button
@@ -34,6 +40,7 @@ import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.label
+import com.furugit.app.ui.components.space
 import java.io.File
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
@@ -41,7 +48,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Pratinjau gambar (zoom cubit), audio, dan video dengan kontrol putar sendiri. */
+/**
+ * Pratinjau gambar (zoom cubit), audio, dan video. Audio dan video diputar dengan MediaPlayer (disiapkan secara
+ * asinkron seperti di FuruArc); video digambar di TextureView supaya tampil benar di dalam halaman yang bisa digulir.
+ */
 class MediaPreviewFragment : BaseFragment() {
     companion object {
         fun of(path: String): MediaPreviewFragment {
@@ -53,22 +63,19 @@ class MediaPreviewFragment : BaseFragment() {
         }
     }
 
-    private interface Ctl {
-        fun play()
-        fun pause()
-        fun playing(): Boolean
-        fun pos(): Int
-        fun dur(): Int
-        fun seek(ms: Int)
-    }
-
     private val handler = Handler(Looper.getMainLooper())
     private var ticker: Runnable? = null
     private var player: MediaPlayer? = null
-    private var video: VideoView? = null
-    private var ctl: Ctl? = null
+    private var surface: Surface? = null
+    private var ready = false
+    private var built = false
+    private var status: TextView? = null
+    private var onTick: (() -> Unit)? = null
 
+    /** Dibangun sekali saja: membangun ulang akan menghentikan pemutaran yang sedang berjalan. */
     override fun refresh() {
+        if (built) return
+        built = true
         content.removeAllViews()
         stopPlayback()
         val f = File(arguments?.getString("path") ?: "")
@@ -78,6 +85,7 @@ class MediaPreviewFragment : BaseFragment() {
         }
         content.label(f.name, 16f, bold = true)
         content.hint(f.absolutePath + "\n" + fmtBytes(f.length()))
+        content.space(8)
         when (FileOps.kindOf(f)) {
             FileKind.IMAGE -> image(f)
             FileKind.AUDIO -> audio(f)
@@ -94,8 +102,11 @@ class MediaPreviewFragment : BaseFragment() {
 
     private fun image(f: File) {
         val iv = ZoomImageView(ctx)
-        content.addView(iv, LinearLayout.LayoutParams(MATCH, ctx.dp(420)).apply { topMargin = ctx.dp(12) })
-        val info = content.hint(tr("Memuat gambar…", "Loading image…"))
+        var info: TextView? = null
+        content.card {
+            addView(iv, LinearLayout.LayoutParams(MATCH, ctx.dp(420)))
+            info = hint(tr("Memuat gambar…", "Loading image…"))
+        }
         val act = requireActivity() as MainActivity
         viewLifecycleOwner.lifecycleScope.launch {
             act.setBusy(true)
@@ -103,11 +114,11 @@ class MediaPreviewFragment : BaseFragment() {
                 val loaded = withContext(Dispatchers.IO) { decode(f) }
                 if (view == null) return@launch
                 iv.setBitmap(loaded.first)
-                info.text = tr("Ukuran asli ", "Original size ") + loaded.second + " × " + loaded.third + " px · " + tr("cubit atau ketuk dua kali untuk zoom", "pinch or double-tap to zoom")
+                info?.text = tr("Ukuran asli ", "Original size ") + loaded.second + " × " + loaded.third + " px · " + tr("cubit atau ketuk dua kali untuk zoom", "pinch or double-tap to zoom")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                if (view != null) info.text = e.friendly()
+                if (view != null) info?.text = e.friendly()
             } finally {
                 act.setBusy(false)
             }
@@ -144,125 +155,171 @@ class MediaPreviewFragment : BaseFragment() {
         return Triple(bmp, w, h)
     }
 
-    // ───────────── audio ─────────────
+    // ───────────── audio dan video ─────────────
 
     private fun audio(f: File) {
-        val p = MediaPlayer()
-        player = p
-        try {
-            p.setDataSource(f.absolutePath)
-            p.prepare()
-        } catch (e: Exception) {
-            content.hint(tr("Audio tidak bisa diputar: ", "Audio cannot be played: ") + (e.message ?: e.javaClass.simpleName))
-            return
+        content.card {
+            status = hint(tr("Menyiapkan audio…", "Preparing audio…"))
+            controls(this)
         }
-        val c = object : Ctl {
-            override fun play() = p.start()
-            override fun pause() = p.pause()
-            override fun playing(): Boolean = try { p.isPlaying } catch (e: Exception) { false }
-            override fun pos(): Int = try { p.currentPosition } catch (e: Exception) { 0 }
-            override fun dur(): Int = try { maxOf(p.duration, 0) } catch (e: Exception) { 0 }
-            override fun seek(ms: Int) = p.seekTo(ms)
-        }
-        ctl = c
-        controls(c) { done -> p.setOnCompletionListener { done() } }
+        prepare(f, null, null)
     }
-
-    // ───────────── video ─────────────
 
     private fun video(f: File) {
-        val vv = VideoView(ctx)
-        video = vv
-        content.addView(vv, LinearLayout.LayoutParams(MATCH, ctx.dp(240)).apply { topMargin = ctx.dp(12) })
-        vv.setVideoPath(f.absolutePath)
-        vv.setOnErrorListener { _, _, _ ->
-            Dialogs.toast(ctx, tr("Video tidak bisa diputar.", "The video cannot be played."))
-            true
+        val tv = VideoTextureView(ctx)
+        content.card {
+            val stage = FrameLayout(context)
+            stage.setBackgroundColor(Color.BLACK)
+            stage.addView(tv, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
+            addView(stage, LinearLayout.LayoutParams(MATCH, context.dp(240)))
+            status = hint(tr("Menyiapkan video…", "Preparing video…"))
+            controls(this)
         }
-        val c = object : Ctl {
-            override fun play() = vv.start()
-            override fun pause() = vv.pause()
-            override fun playing(): Boolean = vv.isPlaying
-            override fun pos(): Int = vv.currentPosition
-            override fun dur(): Int = maxOf(vv.duration, 0)
-            override fun seek(ms: Int) = vv.seekTo(ms)
-        }
-        ctl = c
-        controls(c) { done -> vv.setOnCompletionListener { done() } }
+        prepare(f, tv) { w, h -> tv.setVideoSize(w, h) }
     }
 
-    // ───────────── kontrol putar ─────────────
+    /** Menyiapkan MediaPlayer secara asinkron; [tv] diisi untuk video. */
+    private fun prepare(f: File, tv: TextureView?, onSize: ((Int, Int) -> Unit)?) {
+        val p = MediaPlayer()
+        player = p
+        ready = false
+        p.setOnPreparedListener {
+            ready = true
+            if (tv != null) it.seekTo(1)
+            status?.text = tr("Siap diputar · ", "Ready · ") + fmtMs(it.duration)
+            onTick?.invoke()
+        }
+        p.setOnCompletionListener { onTick?.invoke() }
+        p.setOnErrorListener { _, what, extra ->
+            ready = false
+            status?.text = tr("Tidak bisa diputar (kode $what/$extra).", "Cannot be played (code $what/$extra).")
+            true
+        }
+        p.setOnVideoSizeChangedListener { _, w, h -> onSize?.invoke(w, h) }
+        try {
+            p.setDataSource(f.absolutePath)
+        } catch (e: Exception) {
+            status?.text = tr("Berkas tidak bisa dibuka: ", "The file cannot be opened: ") + (e.message ?: e.javaClass.simpleName)
+            return
+        }
+        if (tv == null) {
+            p.prepareAsync()
+            return
+        }
+        val begin = { st: SurfaceTexture ->
+            val s = Surface(st)
+            surface = s
+            p.setSurface(s)
+            p.prepareAsync()
+        }
+        if (tv.isAvailable) {
+            begin(tv.surfaceTexture!!)
+        } else {
+            tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                    begin(st)
+                }
+
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+
+                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+
+                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            }
+        }
+    }
 
     private fun fmtMs(ms: Int): String {
-        val s = ms / 1000
+        val s = maxOf(ms, 0) / 1000
         return String.format("%d:%02d", s / 60, s % 60)
     }
 
-    private fun controls(c: Ctl, onComplete: (() -> Unit) -> Unit) {
-        content.card {
-            val time = TextView(context)
-            time.textSize = 14f
-            time.typeface = Fonts.semibold(context)
-            time.setTextColor(Pal.of(context).text)
-            addView(time, LinearLayout.LayoutParams(MATCH, WRAP))
-            val seek = SeekBar(context)
-            addView(seek, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(8) })
-            var dragging = false
-            fun update() {
-                val d = c.dur()
-                seek.max = maxOf(d, 1)
-                if (!dragging) seek.progress = c.pos()
-                time.text = fmtMs(c.pos()) + " / " + fmtMs(d)
-            }
-            seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) time.text = fmtMs(progress) + " / " + fmtMs(c.dur())
-                }
+    private fun playing(): Boolean = try {
+        ready && player?.isPlaying == true
+    } catch (e: Exception) {
+        false
+    }
 
-                override fun onStartTrackingTouch(sb: SeekBar?) {
-                    dragging = true
-                }
+    private fun pos(): Int = try {
+        if (ready) player?.currentPosition ?: 0 else 0
+    } catch (e: Exception) {
+        0
+    }
 
-                override fun onStopTrackingTouch(sb: SeekBar?) {
-                    dragging = false
-                    c.seek(seek.progress)
-                    update()
-                }
-            })
-            var playBtn: FuruButton? = null
-            fun label() {
-                playBtn?.text = if (c.playing()) tr("Jeda", "Pause") else tr("Putar", "Play")
+    private fun dur(): Int = try {
+        if (ready) maxOf(player?.duration ?: 0, 0) else 0
+    } catch (e: Exception) {
+        0
+    }
+
+    /** Kontrol putar: waktu, bilah geser, Putar / Jeda, dan -10 / +10 detik. */
+    private fun controls(box: LinearLayout) {
+        val ctx = box.context
+        val time = TextView(ctx)
+        time.textSize = 14f
+        time.typeface = Fonts.semibold(ctx)
+        time.setTextColor(Pal.of(ctx).text)
+        time.text = "0:00 / 0:00"
+        box.addView(time, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
+        val seek = SeekBar(ctx)
+        box.addView(seek, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
+        var dragging = false
+        var playBtn: FuruButton? = null
+        fun update() {
+            val d = dur()
+            seek.max = maxOf(d, 1)
+            if (!dragging) seek.progress = pos()
+            time.text = fmtMs(pos()) + " / " + fmtMs(d)
+            playBtn?.text = if (playing()) tr("Jeda", "Pause") else tr("Putar", "Play")
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) time.text = fmtMs(progress) + " / " + fmtMs(dur())
             }
-            hrow {
-                playBtn = button(tr("Putar", "Play")) {
-                    if (c.playing()) c.pause() else c.play()
-                    label()
-                    update()
-                }
-                button("−10 " + tr("dtk", "s"), true) {
-                    c.seek((c.pos() - 10000).coerceAtLeast(0))
-                    update()
-                }
-                button("+10 " + tr("dtk", "s"), true) {
-                    c.seek((c.pos() + 10000).coerceAtMost(maxOf(c.dur(), 0)))
-                    update()
-                }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                dragging = true
             }
-            onComplete {
-                label()
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                dragging = false
+                if (ready) player?.seekTo(seek.progress)
                 update()
             }
-            val t = object : Runnable {
-                override fun run() {
-                    if (view == null) return
-                    update()
-                    label()
-                    handler.postDelayed(this, 400)
+        })
+        box.hrow {
+            playBtn = button(tr("Putar", "Play")) {
+                val p = player
+                if (!ready || p == null) {
+                    Dialogs.toast(ctx, tr("Masih disiapkan atau tidak bisa diputar.", "Still preparing, or it cannot be played."))
+                } else {
+                    try {
+                        if (p.isPlaying) p.pause() else p.start()
+                    } catch (e: Exception) {
+                        status?.text = tr("Tidak bisa diputar.", "Cannot be played.")
+                    }
                 }
+                update()
             }
-            ticker = t
-            handler.post(t)
+            button("−10 " + tr("dtk", "s"), true) {
+                if (ready) player?.seekTo((pos() - 10000).coerceAtLeast(0))
+                update()
+            }
+            button("+10 " + tr("dtk", "s"), true) {
+                if (ready) player?.seekTo((pos() + 10000).coerceAtMost(dur()))
+                update()
+            }
         }
+        onTick = { update() }
+        val t = object : Runnable {
+            override fun run() {
+                if (view == null) return
+                update()
+                handler.postDelayed(this, 400)
+            }
+        }
+        ticker = t
+        handler.post(t)
     }
 
     // ───────────── siklus hidup ─────────────
@@ -270,39 +327,40 @@ class MediaPreviewFragment : BaseFragment() {
     private fun stopPlayback() {
         ticker?.let { handler.removeCallbacks(it) }
         ticker = null
+        onTick = null
+        ready = false
         try {
             player?.release()
         } catch (e: Exception) {
         }
         player = null
         try {
-            video?.stopPlayback()
+            surface?.release()
         } catch (e: Exception) {
         }
-        video = null
-        ctl = null
+        surface = null
+    }
+
+    private fun pauseNow() {
+        try {
+            if (playing()) player?.pause()
+        } catch (e: Exception) {
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        try {
-            if (ctl?.playing() == true) ctl?.pause()
-        } catch (e: Exception) {
-        }
+        pauseNow()
     }
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (hidden) {
-            try {
-                if (ctl?.playing() == true) ctl?.pause()
-            } catch (e: Exception) {
-            }
-        }
+        if (hidden) pauseNow()
     }
 
     override fun onDestroyView() {
         stopPlayback()
+        built = false
         super.onDestroyView()
     }
 }

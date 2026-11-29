@@ -1,11 +1,13 @@
 package com.furugit.app.ui.actions
 
 import android.content.Context
+import android.view.Gravity
 import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import com.furugit.app.MainActivity
 import com.furugit.app.core.common.fmtBytes
 import com.furugit.app.core.common.tr
 import com.furugit.app.data.preferences.Prefs
@@ -21,6 +23,7 @@ import com.furugit.app.ui.components.Pal
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.vbox
+import com.furugit.app.ui.settings.AppSettingsFragment
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.io.File
 import kotlin.math.max
@@ -53,17 +56,16 @@ object DownloadUi {
         warn.setTextColor(0xFFE5484D.toInt())
         warn.visibility = View.GONE
         box.addView(warn, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
-        val noFolder = Prefs.downloadDir.isBlank()
         Dialogs.show(
             ctx, title, null, box,
             listOf(
                 DBtn(tr("Tutup", "Close")),
-                DBtn(tr("Download", "Download"), primary = true, keepOpen = true, dimmed = noFolder) { dlg ->
+                DBtn(tr("Download", "Download"), primary = true, keepOpen = true) { dlg ->
                     val dir = Prefs.downloadDir
                     val picked = entries.filterIndexed { i, _ -> checks[i].isChecked }
                     if (dir.isBlank()) {
-                        warn.text = tr("Atur Folder Output terlebih dahulu di Pengaturan Aplikasi", "Set the Output Folder first in App Settings")
-                        warn.visibility = View.VISIBLE
+                        dlg.dismiss()
+                        noFolder(ctx)
                     } else if (picked.isEmpty()) {
                         warn.text = tr("Centang minimal satu berkas.", "Tick at least one file.")
                         warn.visibility = View.VISIBLE
@@ -73,6 +75,29 @@ object DownloadUi {
                         val task = Downloads.start(gh, File(dir), title, picked.map { it.item })
                         showProgress(ctx, task)
                     }
+                }
+            )
+        )
+    }
+
+    /** Jendela teks merah: Folder Output belum diatur. "Pengaturan" membuka Pengaturan Aplikasi di bagian Pengaturan Unduhan. */
+    private fun noFolder(ctx: Context) {
+        val tv = TextView(ctx)
+        tv.text = tr(
+            "Folder Output belum diatur. Atur dulu di Pengaturan Aplikasi › Pengaturan Unduhan, lalu coba Download lagi.",
+            "The Output Folder is not set. Set it first in App Settings › Download Settings, then try Download again."
+        )
+        tv.textSize = 16f
+        tv.typeface = Fonts.semibold(ctx)
+        tv.gravity = android.view.Gravity.CENTER
+        tv.setTextColor(0xFFE5484D.toInt())
+        tv.setLineSpacing(0f, 1.2f)
+        Dialogs.show(
+            ctx, null, null, tv,
+            listOf(
+                DBtn(tr("Tutup", "Close")),
+                DBtn(tr("Pengaturan", "Settings"), primary = true) {
+                    (ctx as? com.furugit.app.MainActivity)?.push(com.furugit.app.ui.settings.AppSettingsFragment.of("download"), tr("Pengaturan Aplikasi", "App Settings"))
                 }
             )
         )

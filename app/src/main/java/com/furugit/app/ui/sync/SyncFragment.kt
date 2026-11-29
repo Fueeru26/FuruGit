@@ -27,6 +27,7 @@ import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.input
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.rowCard
+import com.furugit.app.ui.components.space
 import com.furugit.app.ui.components.title
 
 class SyncFragment : BaseFragment() {
@@ -36,6 +37,7 @@ class SyncFragment : BaseFragment() {
         content.removeAllViews()
         val r = needRepo() ?: return
         content.label(r.name, 16f, bold = true)
+        content.space(8)
         val body = LinearLayout(ctx)
         body.orientation = LinearLayout.VERTICAL
         content.addView(body, LinearLayout.LayoutParams(MATCH, WRAP))

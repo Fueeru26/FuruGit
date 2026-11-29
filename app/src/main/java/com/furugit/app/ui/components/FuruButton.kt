@@ -86,7 +86,7 @@ private class ButtonBg(
  * Tombol FuruArc (PrimaryButton / SecondaryButton): tinggi 44dp, radius 10dp, gradien, teks 16sp tebal satu baris
  * yang mengecil otomatis (minimal 10sp), efek tekan berpegas 0.95x.
  */
-class FuruButton(context: Context, private val primary: Boolean) : AppCompatTextView(context) {
+open class FuruButton(context: Context, private val primary: Boolean) : AppCompatTextView(context) {
     private val pal = Pal.of(context)
     private val radius = context.dpf(10f)
     private var ready = false
@@ -142,5 +142,51 @@ class FuruButton(context: Context, private val primary: Boolean) : AppCompatText
         )
         // mode terang: bayangan tipis 2dp; mode gelap: cahaya putih tipis (digambar oleh ButtonBg)
         elevation = if (!pal.dark && isEnabled && !dimmed) context.dpf(2f) else 0f
+    }
+}
+
+/** Tombol persegi berisi satu ikon di tengah (gaya tombol sekunder). [active] mewarnai ikon dengan warna aksen. */
+class FuruIconButton(context: Context) : FuruButton(context, false) {
+    private val ipal = Pal.of(context)
+    private val size = context.dp(26)
+    private var icon: Drawable? = null
+    private var tinted = false
+
+    var active: Boolean = false
+        set(v) {
+            field = v
+            tint()
+            invalidate()
+        }
+
+    /** Ikon dari vektor; warna mengikuti teks atau aksen saat [active]. */
+    fun setIconRes(res: Int) {
+        val d = AppCompatResources.getDrawable(context, res)?.mutate() ?: return
+        icon = d
+        tinted = true
+        d.setBounds(0, 0, size, size)
+        tint()
+        invalidate()
+    }
+
+    /** Ikon gambar sendiri (tidak diwarnai ulang). */
+    fun setIconDrawable(d: Drawable) {
+        icon = d
+        tinted = false
+        d.setBounds(0, 0, size, size)
+        invalidate()
+    }
+
+    private fun tint() {
+        if (tinted) icon?.setTint(if (active) ipal.accent else ipal.text)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val d = icon ?: return
+        canvas.save()
+        canvas.translate((width - size) / 2f, (height - size) / 2f)
+        d.draw(canvas)
+        canvas.restore()
     }
 }
