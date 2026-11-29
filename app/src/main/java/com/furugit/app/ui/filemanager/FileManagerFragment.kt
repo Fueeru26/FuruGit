@@ -4,10 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.furugit.app.MainActivity
@@ -15,6 +17,7 @@ import com.furugit.app.R
 import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.L
 import com.furugit.app.core.common.fmtBytes
+import com.furugit.app.core.common.fmtShort
 import com.furugit.app.core.common.fmtTime
 import com.furugit.app.core.common.friendly
 import com.furugit.app.core.common.tr
@@ -28,10 +31,13 @@ import com.furugit.app.github.releases.Updater
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.DBtn
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.Fonts
 import com.furugit.app.ui.components.FuruIconButton
+import com.furugit.app.ui.components.GlassPopup
 import com.furugit.app.ui.components.Keyboard
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.Pal
+import com.furugit.app.ui.components.PopupItem
 import com.furugit.app.ui.components.SortArrowsDrawable
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.button
@@ -39,13 +45,13 @@ import com.furugit.app.ui.components.card
 import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.dropdown
 import com.furugit.app.ui.components.endIcon
+import com.furugit.app.ui.components.fileRow
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.input
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.onChange
 import com.furugit.app.ui.components.pageNav
-import com.furugit.app.ui.components.rowCard
 import com.furugit.app.ui.components.sectionLabel
 import com.furugit.app.ui.components.title
 import java.io.File
@@ -69,7 +75,6 @@ class FileManagerFragment : BaseFragment() {
     private var results: List<File>? = null
     private val selected = LinkedHashSet<String>()
     private var shown: List<File> = emptyList()
-    private var selBox: LinearLayout? = null
     private var listBox: LinearLayout? = null
     private var panel = 0
 
@@ -152,13 +157,8 @@ class FileManagerFragment : BaseFragment() {
             if (clip == 0) b.setDimmed(true)
         }
 
-        val sb = LinearLayout(ctx)
-        sb.orientation = LinearLayout.VERTICAL
-        content.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
-        selBox = sb
         val lb = content.card { }
         listBox = lb
-        renderSel()
         renderList()
     }
 
@@ -237,7 +237,6 @@ class FileManagerFragment : BaseFragment() {
         }
         if (selected.isNotEmpty()) {
             selected.clear()
-            renderSel()
             renderList()
             return true
         }
@@ -297,11 +296,11 @@ class FileManagerFragment : BaseFragment() {
         page = page.coerceIn(0, pages - 1)
         val from = page * pageSize
         val to = minOf(items.size, from + pageSize)
-        box.hint((if (results != null) tr("Hasil pencarian: ", "Search results: ") else "") + items.size + " item")
         if (pages > 1) box.pageNav(page, pages) { np ->
             page = np
             renderList()
         }
+        headerRow(box, items.size)
         for (f in items.subList(from, to)) addEntry(box, f)
         if (pages > 1) box.pageNav(page, pages) { np ->
             page = np
@@ -310,47 +309,78 @@ class FileManagerFragment : BaseFragment() {
         }
     }
 
+    /** Baris di bawah pagination atas: jumlah item (atau yang dipilih) di kiri, ikon menu pilih dan pilih semua di kanan. */
+    private fun headerRow(box: LinearLayout, total: Int) {
+        val pal = Pal.of(ctx)
+        val row = LinearLayout(ctx)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val tv = TextView(ctx)
+        tv.text = (if (results != null) tr("Hasil: ", "Results: ") else "") +
+            (if (selected.isEmpty()) "$total item" else selected.size.toString() + " " + tr("dipilih", "selected") + " · $total item")
+        tv.textSize = 18f
+        tv.typeface = Fonts.semibold(ctx)
+        tv.setTextColor(pal.muted)
+        row.addView(tv, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val menu = FuruIconButton(ctx)
+        menu.setIconRes(R.drawable.ic_checklist)
+        menu.contentDescription = tr("Menu mode pilih", "Selection menu")
+        menu.setOnClickListener { showSelectMenu(menu) }
+        row.addView(menu, LinearLayout.LayoutParams(ctx.dp(46), ctx.dp(46)))
+        val all = FuruIconButton(ctx)
+        all.setIconRes(R.drawable.ic_grid)
+        all.active = total > 0 && selected.size == total
+        all.contentDescription = tr("Pilih semua", "Select all")
+        all.setOnClickListener { toggleAll() }
+        row.addView(all, LinearLayout.LayoutParams(ctx.dp(46), ctx.dp(46)).apply { marginStart = ctx.dp(8) })
+        box.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
+    }
+
+    private fun showSelectMenu(anchor: View) {
+        GlassPopup.show(
+            anchor,
+            listOf(
+                PopupItem(R.drawable.ic_copy, tr("Salin", "Copy")) { needSelection { toClip(false) } },
+                PopupItem(R.drawable.ic_cut, tr("Potong", "Cut")) { needSelection { toClip(true) } },
+                PopupItem(R.drawable.ic_delete, tr("Hapus", "Delete")) { needSelection { confirmDelete() } },
+                PopupItem(R.drawable.ic_close, tr("Batal pilih", "Unselect")) {
+                    selected.clear()
+                    renderList()
+                },
+                PopupItem(R.drawable.ic_layers, tr("Lainnya", "More")) { needSelection { moreActions() } }
+            )
+        )
+    }
+
+    private fun needSelection(block: () -> Unit) {
+        if (selected.isEmpty()) Dialogs.toast(ctx, tr("Belum ada item dipilih", "No items selected")) else block()
+    }
+
+    private fun toggleAll() {
+        if (shown.isNotEmpty() && selected.size == shown.size) selected.clear() else for (f in shown) selected.add(f.absolutePath)
+        renderList()
+    }
+
     private fun addEntry(box: LinearLayout, f: File) {
         val isSel = f.absolutePath in selected
-        val head = if (f.isDirectory) tr("Folder", "Folder") + " · " + (f.list()?.size ?: 0) + " item" else fmtBytes(f.length())
-        var sub = head + " · " + fmtTime(f.lastModified())
-        if (results != null) sub += "\n" + (f.parent ?: "").removePrefix(dir.absolutePath).trimStart('/').ifEmpty { "." }
-        box.rowCard(
-            iconFor(f), (if (isSel) "✓ " else "") + f.name, sub,
+        val meta = if (f.isDirectory) (f.list()?.size ?: 0).toString() + " item" else fmtBytes(f.length())
+        var sub = meta
+        if (results != null) {
+            val rel = (f.parent ?: "").removePrefix(dir.absolutePath).trimStart('/')
+            if (rel.isNotEmpty()) sub += " · $rel"
+        }
+        box.fileRow(
+            iconFor(f), f.name, sub, fmtShort(f.lastModified()), isSel,
             onClick = { if (selected.isNotEmpty()) toggle(f) else open(f) },
-            onLong = { toggle(f) }
+            onLong = { toggle(f) },
+            onCheck = { toggle(f) }
         )
     }
 
     private fun toggle(f: File) {
         val p = f.absolutePath
         if (!selected.remove(p)) selected.add(p)
-        renderSel()
         renderList()
-    }
-
-    private fun renderSel() {
-        val box = selBox ?: return
-        box.removeAllViews()
-        (box.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (selected.isEmpty()) 0 else ctx.dp(12)
-        box.requestLayout()
-        if (selected.isEmpty()) return
-        box.card {
-            label(selected.size.toString() + " " + tr("dipilih", "selected"), 15f, bold = true)
-            hrow {
-                button(tr("Salin", "Copy"), true) { toClip(false) }
-                button(tr("Potong", "Cut"), true) { toClip(true) }
-                button(tr("Hapus", "Delete")) { confirmDelete() }
-            }
-            hrow {
-                button(tr("Lainnya", "More"), true) { moreActions() }
-                button(tr("Batal pilih", "Unselect"), true) {
-                    selected.clear()
-                    renderSel()
-                    renderList()
-                }
-            }
-        }
     }
 
     private fun selFiles(): List<File> = selected.map { File(it) }
@@ -557,7 +587,6 @@ class FileManagerFragment : BaseFragment() {
         add(tr("Kompres ke ZIP", "Compress to ZIP")) { compress(files) }
         add(tr("Pilih semua di folder ini", "Select all in this folder")) {
             for (f in shown) selected.add(f.absolutePath)
-            renderSel()
             renderList()
         }
         Dialogs.choose(ctx, selected.size.toString() + " " + tr("dipilih", "selected"), acts.map { it.first }) { acts[it].second() }

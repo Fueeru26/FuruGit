@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.EditText
@@ -34,10 +35,13 @@ import com.furugit.app.github.contents.TreeResult
 import com.furugit.app.ui.actions.DownloadUi
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.Fonts
 import com.furugit.app.ui.components.FuruIconButton
+import com.furugit.app.ui.components.GlassPopup
 import com.furugit.app.ui.components.Keyboard
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.Pal
+import com.furugit.app.ui.components.PopupItem
 import com.furugit.app.ui.components.SortArrowsDrawable
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.button
@@ -45,6 +49,7 @@ import com.furugit.app.ui.components.card
 import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.dropdown
 import com.furugit.app.ui.components.endIcon
+import com.furugit.app.ui.components.fileRow
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.input
@@ -52,7 +57,6 @@ import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.onChange
 import com.furugit.app.ui.components.openLink
 import com.furugit.app.ui.components.pageNav
-import com.furugit.app.ui.components.rowCard
 import com.furugit.app.ui.components.sectionLabel
 import com.furugit.app.ui.filemanager.MediaPreviewFragment
 import com.furugit.app.ui.filemanager.TextEditorFragment
@@ -87,6 +91,8 @@ class RepoBrowserFragment : BaseFragment() {
     private var deep = false
     private var page = 0
     private var treeCache: Pair<String, TreeResult>? = null
+    private val selected = LinkedHashSet<String>()
+    private var shownItems: List<ContentItem> = emptyList()
     private var listBox: LinearLayout? = null
     private var hdrRepo: TextView? = null
     private var hdrRef: TextView? = null
@@ -171,6 +177,11 @@ class RepoBrowserFragment : BaseFragment() {
     }
 
     override fun handleBack(): Boolean {
+        if (selected.isNotEmpty()) {
+            selected.clear()
+            renderList()
+            return true
+        }
         if (results != null) {
             query = ""
             results = null
@@ -241,6 +252,7 @@ class RepoBrowserFragment : BaseFragment() {
     // ───────────── navigasi ─────────────
 
     private fun goDir(path: String) {
+        selected.clear()
         dirPath = path
         results = null
         query = ""
@@ -327,20 +339,139 @@ class RepoBrowserFragment : BaseFragment() {
         page = page.coerceIn(0, pages - 1)
         val from = page * pageSize
         val to = minOf(list.size, from + pageSize)
-        box.hint((if (results != null) tr("Hasil pencarian: ", "Search results: ") else "") + list.size + " item")
+        shownItems = list
         if (pages > 1) box.pageNav(page, pages) { np ->
             page = np
             renderList()
         }
+        headerRow(box, list.size)
         for (i in list.subList(from, to)) {
             var sub = if (i.isDir) tr("Folder", "Folder") else if (i.type == "submodule") "Submodule" else fmtBytes(i.size)
-            if (results != null) sub += "\n" + i.path
-            box.rowCard(iconFor(i), i.name, sub, onClick = { tap(i) }, onLong = { itemActions(i) })
+            if (results != null) sub += " · " + i.path
+            box.fileRow(
+                iconFor(i), i.name, sub, "", i.path in selected,
+                onClick = { if (selected.isNotEmpty()) toggle(i) else tap(i) },
+                onLong = { itemActions(i) },
+                onCheck = { toggle(i) }
+            )
         }
         if (pages > 1) box.pageNav(page, pages) { np ->
             page = np
             renderList()
             (content.parent as? android.widget.ScrollView)?.post { (content.parent as android.widget.ScrollView).smoothScrollTo(0, 0) }
+        }
+    }
+
+    private fun toggle(i: ContentItem) {
+        if (!selected.remove(i.path)) selected.add(i.path)
+        renderList()
+    }
+
+    private fun toggleAll() {
+        if (shownItems.isNotEmpty() && selected.size == shownItems.size) selected.clear() else for (i in shownItems) selected.add(i.path)
+        renderList()
+    }
+
+    private fun chosen(): List<ContentItem> = shownItems.filter { it.path in selected }
+
+    private fun needSelection(block: (List<ContentItem>) -> Unit) {
+        val c = chosen()
+        if (c.isEmpty()) Dialogs.toast(ctx, tr("Belum ada item dipilih", "No items selected")) else block(c)
+    }
+
+    /** Baris di bawah pagination atas: jumlah item (atau yang dipilih) di kiri, ikon menu pilih dan pilih semua di kanan. */
+    private fun headerRow(box: LinearLayout, total: Int) {
+        val pal = Pal.of(ctx)
+        val row = LinearLayout(ctx)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val tv = TextView(ctx)
+        tv.text = (if (results != null) tr("Hasil: ", "Results: ") else "") +
+            (if (selected.isEmpty()) "$total item" else selected.size.toString() + " " + tr("dipilih", "selected") + " · $total item")
+        tv.textSize = 18f
+        tv.typeface = Fonts.semibold(ctx)
+        tv.setTextColor(pal.muted)
+        row.addView(tv, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val menu = FuruIconButton(ctx)
+        menu.setIconRes(R.drawable.ic_checklist)
+        menu.contentDescription = tr("Menu mode pilih", "Selection menu")
+        menu.setOnClickListener { showSelectMenu(menu) }
+        row.addView(menu, LinearLayout.LayoutParams(ctx.dp(46), ctx.dp(46)))
+        val all = FuruIconButton(ctx)
+        all.setIconRes(R.drawable.ic_grid)
+        all.active = total > 0 && selected.size == total
+        all.contentDescription = tr("Pilih semua", "Select all")
+        all.setOnClickListener { toggleAll() }
+        row.addView(all, LinearLayout.LayoutParams(ctx.dp(46), ctx.dp(46)).apply { marginStart = ctx.dp(8) })
+        box.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
+    }
+
+    private fun showSelectMenu(anchor: View) {
+        GlassPopup.show(
+            anchor,
+            listOf(
+                PopupItem(R.drawable.ic_download, tr("Unduh", "Download")) { needSelection { downloadMany(it) } },
+                PopupItem(R.drawable.ic_delete, tr("Hapus (commit)", "Delete (commit)")) { needSelection { deleteMany(it) } },
+                PopupItem(R.drawable.ic_copy, tr("Salin tautan", "Copy links")) {
+                    needSelection { list ->
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("url", list.joinToString("\n") { webUrl(it) }))
+                        Dialogs.toast(ctx, tr("Tautan disalin.", "Links copied."))
+                    }
+                },
+                PopupItem(R.drawable.ic_close, tr("Batal pilih", "Unselect")) {
+                    selected.clear()
+                    renderList()
+                }
+            )
+        )
+    }
+
+    private fun downloadMany(list: List<ContentItem>) {
+        val g = gh ?: return
+        val dir = Prefs.downloadDir
+        if (dir.isBlank()) {
+            DownloadUi.noFolder(ctx)
+            return
+        }
+        val files = list.filter { !it.isDir }
+        if (files.isEmpty()) {
+            Dialogs.toast(ctx, tr("Folder tidak bisa diunduh satuan; pakai Unduh ZIP repo.", "Folders cannot be downloaded one by one; use Download repo ZIP."))
+            return
+        }
+        val refNow = ref
+        work({
+            for (i in files) ContentsApi.downloadFile(g, refNow, i.path, FileOps.uniqueFile(File(dir), i.name))
+            files.size
+        }) { n ->
+            selected.clear()
+            Dialogs.result(ctx, true, n.toString() + tr(" file tersimpan di ", " files saved to ") + dir)
+            renderList()
+        }
+    }
+
+    private fun deleteMany(list: List<ContentItem>) {
+        val g = gh ?: return
+        if (isTag) {
+            Dialogs.info(ctx, tr("Hapus", "Delete"), tr("Tag tidak bisa diubah. Pilih sebuah branch dulu.", "Tags cannot be changed. Pick a branch first."))
+            return
+        }
+        val files = list.filter { !it.isDir }
+        if (files.isEmpty()) {
+            Dialogs.toast(ctx, tr("Folder tidak bisa dihapus lewat GitHub API.", "Folders cannot be deleted through the GitHub API."))
+            return
+        }
+        val refNow = ref
+        Dialogs.confirm(
+            ctx, tr("Hapus ", "Delete ") + files.size + tr(" file?", " files?"),
+            tr("Tiap file dihapus dengan satu commit sendiri di branch ", "Each file is deleted with its own commit on branch ") + refNow + ".", tr("Hapus", "Delete")
+        ) {
+            work({
+                for (i in files) ContentsApi.deleteFile(g, refNow, i.path, i.sha, "Delete " + i.name)
+            }) {
+                selected.clear()
+                load()
+            }
         }
     }
 

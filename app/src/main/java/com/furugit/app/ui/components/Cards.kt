@@ -16,13 +16,15 @@ private fun LinearLayout.glassCard(
     deco: Boolean,
     onClick: (() -> Unit)?,
     onLong: (() -> Unit)?,
+    pad: Int = 16,
+    spacing: Int = 16,
     block: LinearLayout.() -> Unit
 ): LinearLayout {
     val c = GlassCard(context, deco)
     val inner = LinearLayout(context)
     inner.orientation = LinearLayout.VERTICAL
     inner.clipChildren = false
-    inner.setPadding(context.dp(16), context.dp(16), context.dp(16), context.dp(16))
+    inner.setPadding(context.dp(pad), context.dp(pad), context.dp(pad), context.dp(pad))
     inner.block()
     c.addView(inner, FrameLayout.LayoutParams(MATCH, WRAP))
     if (onClick != null) c.makeClickable(onClick)
@@ -30,7 +32,7 @@ private fun LinearLayout.glassCard(
         c.isLongClickable = true
         c.setOnLongClickListener { onLong(); true }
     }
-    addView(c, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = gap(16) })
+    addView(c, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = gap(spacing) })
     return inner
 }
 
@@ -39,7 +41,7 @@ fun LinearLayout.card(
     onClick: (() -> Unit)? = null,
     onLong: (() -> Unit)? = null,
     block: LinearLayout.() -> Unit
-): LinearLayout = glassCard(false, onClick, onLong, block)
+): LinearLayout = glassCard(false, onClick, onLong, block = block)
 
 /**
  * Kartu menu (BlossomMenuRow): kotak ikon bergradien 48dp, garis tipis, judul 16sp + keterangan 14sp,
@@ -120,6 +122,73 @@ fun LinearLayout.rowCard(
         col = c
     }
     return col!!
+}
+
+/**
+ * Baris daftar berkas yang ringkas: kotak ikon 40dp, nama, lalu satu baris berisi [meta] (jumlah item atau ukuran)
+ * di kiri dan [date] di kanan, serta kotak centang mode pilih di ujung kanan ([onCheck]).
+ */
+fun LinearLayout.fileRow(
+    iconRes: Int,
+    name: String,
+    meta: String,
+    date: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    onLong: () -> Unit,
+    onCheck: () -> Unit
+) {
+    glassCard(true, onClick, onLong, pad = 10, spacing = 10) {
+        val pal = Pal.of(context)
+        val row = LinearLayout(context)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        val box = FrameLayout(context)
+        val bg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(pal.gradA, pal.gradB))
+        bg.cornerRadius = context.dpf(8f)
+        box.background = bg
+        val iv = ImageView(context)
+        iv.setImageResource(iconRes)
+        iv.imageTintList = ColorStateList.valueOf(pal.onGrad)
+        box.addView(iv, FrameLayout.LayoutParams(context.dp(22), context.dp(22), Gravity.CENTER))
+        row.addView(box, LinearLayout.LayoutParams(context.dp(40), context.dp(40)))
+        val c = LinearLayout(context)
+        c.orientation = LinearLayout.VERTICAL
+        row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = context.dp(12) })
+        val t = TextView(context)
+        t.text = name
+        t.textSize = 15f
+        t.maxLines = 2
+        t.ellipsize = TextUtils.TruncateAt.END
+        t.typeface = Fonts.semibold(context)
+        t.setTextColor(pal.text)
+        c.addView(t, LinearLayout.LayoutParams(MATCH, WRAP))
+        val line = LinearLayout(context)
+        line.orientation = LinearLayout.HORIZONTAL
+        val m = TextView(context)
+        m.text = meta
+        m.textSize = 12f
+        m.maxLines = 1
+        m.ellipsize = TextUtils.TruncateAt.END
+        m.typeface = Fonts.regular(context)
+        m.setTextColor(pal.muted)
+        line.addView(m, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (date.isNotEmpty()) {
+            val d = TextView(context)
+            d.text = date
+            d.textSize = 12f
+            d.maxLines = 1
+            d.typeface = Fonts.regular(context)
+            d.setTextColor(pal.muted)
+            line.addView(d, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = context.dp(8) })
+        }
+        c.addView(line, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = context.dp(2) })
+        val cb = SelectBoxView(context)
+        cb.checked = checked
+        cb.setOnClickListener { onCheck() }
+        row.addView(cb, LinearLayout.LayoutParams(context.dp(40), context.dp(40)).apply { marginStart = context.dp(4) })
+        addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
+    }
 }
 
 /** Titik merah pada kartu menu: dipasang oleh [rowCard], lalu dinyalakan / dimatikan kapan saja lewat [set]. */
