@@ -55,7 +55,7 @@ class RepoFragment : BaseFragment() {
             val isActive = r.path == active
             val badge = if (isActive) Badge(ctx, tr("Proses", "Processing")) else null
             val col = content.rowCard(
-                R.drawable.ic_folder,
+                R.drawable.ic_github,
                 r.name,
                 r.path,
                 onClick = {

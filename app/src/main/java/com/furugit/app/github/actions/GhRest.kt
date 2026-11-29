@@ -54,7 +54,7 @@ object GhRest {
 
     private const val ACTIONS_PERM = "Actions: Read and write (PAT klasik: scope repo + workflow)"
 
-    private fun fail(code: Int, body: String, perm: String = ACTIONS_PERM): Nothing {
+    internal fun fail(code: Int, body: String, perm: String = ACTIONS_PERM): Nothing {
         var msg = try {
             JSONObject(body).optString("message")
         } catch (e: Exception) {

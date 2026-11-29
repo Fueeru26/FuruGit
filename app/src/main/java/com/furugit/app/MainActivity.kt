@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
         bg.setImageResource(if (pal.dark) R.drawable.bg_blossom_dark else R.drawable.bg_blossom_light)
 
         tabs = listOf(
-            Tab(R.id.nav_repo, R.drawable.ic_folder, "Repositori", tx("Repositori")),
+            Tab(R.id.nav_repo, R.drawable.ic_github, "Repositori", tx("Repositori")),
             Tab(R.id.nav_changes, R.drawable.ic_edit, "Perubahan", tx("Perubahan")),
             Tab(R.id.nav_manage, R.drawable.ic_manage, "Kelola", tr("Kelola", "Manage")),
             Tab(R.id.nav_actions, R.drawable.ic_actions, "Aksi", tr("Aksi", "Actions"))

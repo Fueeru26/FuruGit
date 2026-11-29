@@ -22,9 +22,12 @@ import com.furugit.app.ui.history.HistoryFragment
 import com.furugit.app.ui.ignore.IgnoreFragment
 import com.furugit.app.ui.issues.IssuesFragment
 import com.furugit.app.ui.pullrequests.PullRequestsFragment
+import com.furugit.app.ui.releases.ReleasesFragment
 import com.furugit.app.ui.repobrowser.RepoBrowserFragment
+import com.furugit.app.ui.secrets.SecretsFragment
 import com.furugit.app.ui.stash.StashFragment
 import com.furugit.app.ui.sync.SyncFragment
+import com.furugit.app.ui.workflows.WorkflowsFragment
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -51,6 +54,18 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_folder_open, tr("Pengelola File", "File Manager"),
             tr("Jelajahi, salin, pindah, ubah nama, hapus, cari, dan edit file di penyimpanan.", "Browse, copy, move, rename, delete, search, and edit files in your storage.")
         ) { FileManagerFragment() }
+        val releases = Menu(
+            R.drawable.ic_release, tr("Pengelola Rilis", "Release Manager"),
+            tr("Buat dan ubah rilis GitHub, serta unduh, unggah, dan hapus asetnya.", "Create and edit GitHub releases, and download, upload, and delete their assets.")
+        ) { ReleasesFragment() }
+        val workflows = Menu(
+            R.drawable.ic_actions, tr("Pengelola Workflow", "Workflow Manager"),
+            tr("Jalankan workflow dengan input, aktifkan atau nonaktifkan, lihat riwayat run, dan edit YAML.", "Run workflows with inputs, enable or disable them, see run history, and edit the YAML.")
+        ) { WorkflowsFragment() }
+        val secrets = Menu(
+            R.drawable.ic_secret, tr("Secrets & Variabel", "Secrets & Variables"),
+            tr("Kelola secrets (terenkripsi) dan variabel GitHub Actions repository ini.", "Manage this repository's GitHub Actions secrets (encrypted) and variables.")
+        ) { SecretsFragment() }
         val branch = Menu(
             R.drawable.ic_branch, "Branch",
             tr("Lihat, buat, pindah, merge, dan hapus branch.", "View, create, switch, merge, and delete branches.")
@@ -79,7 +94,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(repoBrowser, files, sync, branch, stash, prs, history, issues, ignore)) {
+        for (m in listOf(repoBrowser, files, releases, workflows, secrets, sync, branch, stash, prs, history, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

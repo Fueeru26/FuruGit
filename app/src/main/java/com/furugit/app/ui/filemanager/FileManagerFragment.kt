@@ -332,6 +332,8 @@ class FileManagerFragment : BaseFragment() {
     private fun renderSel() {
         val box = selBox ?: return
         box.removeAllViews()
+        (box.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (selected.isEmpty()) 0 else ctx.dp(12)
+        box.requestLayout()
         if (selected.isEmpty()) return
         box.card {
             label(selected.size.toString() + " " + tr("dipilih", "selected"), 15f, bold = true)

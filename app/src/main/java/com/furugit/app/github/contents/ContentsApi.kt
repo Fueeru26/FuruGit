@@ -83,7 +83,7 @@ object ContentsApi {
         }
     }
 
-    private suspend fun download(r: GhRepo, url: String, accept: String, dest: File) = withContext(Dispatchers.IO) {
+    internal suspend fun download(r: GhRepo, url: String, accept: String, dest: File) = withContext(Dispatchers.IO) {
         dest.parentFile?.mkdirs()
         val part = File(dest.parentFile, dest.name + ".part")
         val c = GhRest.openFollow(r, url, accept)
@@ -108,6 +108,10 @@ object ContentsApi {
             c.disconnect()
         }
     }
+
+    /** SHA blob file pada [ref] (dibutuhkan untuk mengubah file lewat Contents API). */
+    suspend fun fileSha(r: GhRepo, ref: String, path: String): String =
+        JSONObject(GhRest.call("GET", contentsUrl(r, ref, path), r.token, perm = PERM)).optString("sha")
 
     suspend fun downloadFile(r: GhRepo, ref: String, path: String, dest: File) = download(r, contentsUrl(r, ref, path), RAW, dest)
 
