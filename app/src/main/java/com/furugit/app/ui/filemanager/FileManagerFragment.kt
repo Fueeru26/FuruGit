@@ -79,7 +79,7 @@ class FileManagerFragment : BaseFragment() {
             content.title(tr("Izin akses file dibutuhkan", "File access is required"))
             content.hint(
                 tr(
-                    "File Manager perlu izin Akses semua file untuk menampilkan isi penyimpanan.",
+                    "Pengelola File perlu izin Akses semua file untuk menampilkan isi penyimpanan.",
                     "The File Manager needs the All files access permission to show your storage."
                 )
             )
@@ -110,6 +110,8 @@ class FileManagerFragment : BaseFragment() {
             panelHost.removeAllViews()
             sortBtn?.active = panel == 1
             searchBtn?.active = panel == 2
+            (panelHost.layoutParams as? LinearLayout.LayoutParams)?.topMargin = if (panel == 0) 0 else ctx.dp(12)
+            panelHost.requestLayout()
             if (panel == 1) buildSortPanel(panelHost)
             if (panel == 2) buildSearchPanel(panelHost)
         }

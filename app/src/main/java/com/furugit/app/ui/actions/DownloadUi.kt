@@ -81,7 +81,7 @@ object DownloadUi {
     }
 
     /** Jendela teks merah: Folder Output belum diatur. "Pengaturan" membuka Pengaturan Aplikasi di bagian Pengaturan Unduhan. */
-    private fun noFolder(ctx: Context) {
+    internal fun noFolder(ctx: Context) {
         val tv = TextView(ctx)
         tv.text = tr(
             "Folder Output belum diatur. Atur dulu di Pengaturan Aplikasi › Pengaturan Unduhan, lalu coba Download lagi.",

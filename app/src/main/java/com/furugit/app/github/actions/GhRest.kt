@@ -24,7 +24,7 @@ fun Http.api(method: String, url: String, token: String, json: String? = null): 
         c.setRequestProperty("User-Agent", "FuruGit")
         c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
         c.setRequestProperty("Authorization", "Bearer $token")
-        if (method == "POST" || method == "PUT" || method == "PATCH") {
+        if (method == "POST" || method == "PUT" || method == "PATCH" || (method == "DELETE" && json != null)) {
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
             c.outputStream.use { it.write((json ?: "{}").toByteArray()) }
@@ -106,7 +106,7 @@ object GhRest {
     }
 
     /** Membuka koneksi ke URL API dan mengikuti pengalihan (tanpa header Authorization ke host lain, seperti yang dituntut GitHub). */
-    internal fun openFollow(r: GhRepo, url: String): HttpURLConnection {
+    internal fun openFollow(r: GhRepo, url: String, accept: String = "application/vnd.github+json"): HttpURLConnection {
         var u = url
         var auth = true
         var hops = 0
@@ -117,7 +117,7 @@ object GhRest {
             c.readTimeout = 60000
             c.setRequestProperty("User-Agent", "FuruGit")
             if (auth) {
-                c.setRequestProperty("Accept", "application/vnd.github+json")
+                c.setRequestProperty("Accept", accept)
                 c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
                 c.setRequestProperty("Authorization", "Bearer ${r.token}")
             }

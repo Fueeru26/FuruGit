@@ -22,6 +22,7 @@ import com.furugit.app.ui.history.HistoryFragment
 import com.furugit.app.ui.ignore.IgnoreFragment
 import com.furugit.app.ui.issues.IssuesFragment
 import com.furugit.app.ui.pullrequests.PullRequestsFragment
+import com.furugit.app.ui.repobrowser.RepoBrowserFragment
 import com.furugit.app.ui.stash.StashFragment
 import com.furugit.app.ui.sync.SyncFragment
 import java.io.File
@@ -42,8 +43,12 @@ class ManageFragment : BaseFragment() {
     override fun refresh() {
         content.removeAllViews()
         val act = requireActivity() as MainActivity
+        val repoBrowser = Menu(
+            R.drawable.ic_github, tr("Penjelajah Repo", "Repo Browser"),
+            tr("Jelajahi isi repository di GitHub per branch atau tag, lihat, cari, edit, dan unduh.", "Browse the repository on GitHub by branch or tag: view, search, edit, and download.")
+        ) { RepoBrowserFragment() }
         val files = Menu(
-            R.drawable.ic_folder_open, "File Manager",
+            R.drawable.ic_folder_open, tr("Pengelola File", "File Manager"),
             tr("Jelajahi, salin, pindah, ubah nama, hapus, cari, dan edit file di penyimpanan.", "Browse, copy, move, rename, delete, search, and edit files in your storage.")
         ) { FileManagerFragment() }
         val branch = Menu(
@@ -74,7 +79,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(files, sync, branch, stash, prs, history, issues, ignore)) {
+        for (m in listOf(repoBrowser, files, sync, branch, stash, prs, history, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

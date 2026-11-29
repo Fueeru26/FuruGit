@@ -285,7 +285,7 @@ class AppSettingsFragment : BaseFragment() {
 
         content.title(tr("Pengaturan Izin", "Permission Settings"))
         content.card {
-            hint(tr("Membuka halaman izin Android untuk FuruGit. Izin akses semua file dibutuhkan agar FuruGit bisa membaca dan menulis repository serta File Manager di penyimpanan.", "Opens the Android permission page for FuruGit. All-files access lets FuruGit read and write repositories and the File Manager in your storage."))
+            hint(tr("Membuka halaman izin Android untuk FuruGit. Izin akses semua file dibutuhkan agar FuruGit bisa membaca dan menulis repository serta Pengelola File di penyimpanan.", "Opens the Android permission page for FuruGit. All-files access lets FuruGit read and write repositories and the File Manager in your storage."))
             button(tr("Izin akses semua file", "All files access")) { StorageAccess.request(requireActivity()) }
             button(tr("Izin pasang aplikasi", "Install apps permission"), true) { openInstallPermission() }
         }

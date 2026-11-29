@@ -49,11 +49,16 @@ import kotlinx.coroutines.withContext
  */
 class TextEditorFragment : BaseFragment() {
     companion object {
-        fun of(path: String): TextEditorFragment {
+        private val hooks = HashMap<String, (File) -> Unit>()
+
+        /** [readOnly] menyembunyikan tombol edit; [onSaved] dipanggil setelah halaman berhasil disimpan ke berkas. */
+        fun of(path: String, readOnly: Boolean = false, onSaved: ((File) -> Unit)? = null): TextEditorFragment {
             val f = TextEditorFragment()
             val b = Bundle()
             b.putString("path", path)
+            b.putBoolean("ro", readOnly)
             f.arguments = b
+            if (onSaved != null) hooks[path] = onSaved else hooks.remove(path)
             return f
         }
     }
@@ -123,7 +128,7 @@ class TextEditorFragment : BaseFragment() {
         return Parsed(body.split("\n").toMutableList(), hasCrlf, nl)
     }
 
-    private val canEdit: Boolean get() = file.canWrite() && file.length() <= FileOps.MAX_EDIT
+    private val canEdit: Boolean get() = arguments?.getBoolean("ro") != true && file.canWrite() && file.length() <= FileOps.MAX_EDIT
 
     // ───────────── susunan layar ─────────────
 
@@ -293,6 +298,7 @@ class TextEditorFragment : BaseFragment() {
                 renderBody()
                 Dialogs.toast(ctx, tr("Tersimpan.", "Saved."))
                 act.markOthersDirty(this@TextEditorFragment)
+                hooks[file.absolutePath]?.invoke(file)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
