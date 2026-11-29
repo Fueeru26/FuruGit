@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.Gravity
-import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -44,6 +43,7 @@ import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
 import com.furugit.app.ui.components.input
 import com.furugit.app.ui.components.label
+import com.furugit.app.ui.components.onChange
 import com.furugit.app.ui.components.pageNav
 import com.furugit.app.ui.components.rowCard
 import com.furugit.app.ui.components.sectionLabel
@@ -71,8 +71,7 @@ class FileManagerFragment : BaseFragment() {
     private var shown: List<File> = emptyList()
     private var selBox: LinearLayout? = null
     private var listBox: LinearLayout? = null
-    private var showSort = false
-    private var showSearch = false
+    private var panel = 0
 
     override fun refresh() {
         content.removeAllViews()
@@ -100,15 +99,26 @@ class FileManagerFragment : BaseFragment() {
         }
 
         // baris ikon: Naik, Penyimpanan, Repo GitHub, Urutkan, Cari
-        var sortPanel: LinearLayout? = null
-        var searchPanel: LinearLayout? = null
         val iconRow = content.hrow {}
         iconRow.clipChildren = false
-        fun iconBtn(res: Int, desc: String, onClick: (FuruIconButton) -> Unit): FuruIconButton {
+        val panelHost = LinearLayout(ctx)
+        panelHost.orientation = LinearLayout.VERTICAL
+        var sortBtn: FuruIconButton? = null
+        var searchBtn: FuruIconButton? = null
+
+        fun showPanel() {
+            panelHost.removeAllViews()
+            sortBtn?.active = panel == 1
+            searchBtn?.active = panel == 2
+            if (panel == 1) buildSortPanel(panelHost)
+            if (panel == 2) buildSearchPanel(panelHost)
+        }
+
+        fun iconBtn(res: Int, desc: String, onClick: () -> Unit): FuruIconButton {
             val b = FuruIconButton(ctx)
             b.setIconRes(res)
             b.contentDescription = desc
-            b.setOnClickListener { onClick(b) }
+            b.setOnClickListener { onClick() }
             iconRow.addView(b, LinearLayout.LayoutParams(0, ctx.dp(52), 1f).apply { if (iconRow.childCount > 0) marginStart = ctx.dp(10) })
             return b
         }
@@ -118,19 +128,40 @@ class FileManagerFragment : BaseFragment() {
             val r = RepoStore.active()
             if (r == null) Dialogs.toast(ctx, tr("Belum ada repository aktif", "No active repository")) else go(File(r.path))
         }
-        iconBtn(R.drawable.ic_sort, tr("Urutkan", "Sort")) { b ->
-            showSort = !showSort
-            b.active = showSort
-            sortPanel?.visibility = if (showSort) View.VISIBLE else View.GONE
-        }.active = showSort
-        iconBtn(R.drawable.ic_search, tr("Cari", "Search")) { b ->
-            showSearch = !showSearch
-            b.active = showSearch
-            searchPanel?.visibility = if (showSearch) View.VISIBLE else View.GONE
-        }.active = showSearch
+        sortBtn = iconBtn(R.drawable.ic_sort, tr("Urutkan", "Sort")) {
+            panel = if (panel == 1) 0 else 1
+            showPanel()
+        }
+        searchBtn = iconBtn(R.drawable.ic_search, tr("Cari", "Search")) {
+            panel = if (panel == 2) 0 else 2
+            showPanel()
+        }
+        // panel urutkan / cari muncul di bawah ikon, hanya satu yang terbuka
+        content.addView(panelHost, LinearLayout.LayoutParams(MATCH, WRAP))
+        showPanel()
 
-        // panel urutkan (muncul di bawah ikon)
-        sortPanel = content.card {
+        content.hrow {
+            button(tr("Baru", "New")) { newItem() }
+            val clip = st.clipPaths.size
+            val b = button(
+                if (clip == 0) tr("Tempel", "Paste") else tr("Tempel", "Paste") + " (" + clip + (if (st.clipCut) " ✂" else "") + ")",
+                true
+            ) { paste() }
+            if (clip == 0) b.setDimmed(true)
+        }
+
+        val sb = LinearLayout(ctx)
+        sb.orientation = LinearLayout.VERTICAL
+        content.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
+        selBox = sb
+        val lb = content.card { }
+        listBox = lb
+        renderSel()
+        renderList()
+    }
+
+    private fun buildSortPanel(host: LinearLayout) {
+        host.card {
             val row = LinearLayout(context)
             row.orientation = LinearLayout.HORIZONTAL
             row.gravity = Gravity.CENTER_VERTICAL
@@ -168,15 +199,16 @@ class FileManagerFragment : BaseFragment() {
             }
             addView(cb)
         }
-        sortPanel?.visibility = if (showSort) View.VISIBLE else View.GONE
+    }
 
-        // panel cari (muncul di bawah ikon)
-        searchPanel = content.card {
+    private fun buildSearchPanel(host: LinearLayout) {
+        host.card {
             val cb = CheckBox(context)
             cb.text = tr("Termasuk subfolder", "Include subfolders")
             cb.isChecked = deep
             val et = input(tr("Cari file atau folder", "Search files or folders"), query)
             et.imeOptions = EditorInfo.IME_ACTION_SEARCH
+            et.onChange { query = it.trim() }
             val doSearch = {
                 query = et.text.toString().trim()
                 deep = cb.isChecked
@@ -188,28 +220,9 @@ class FileManagerFragment : BaseFragment() {
                 true
             }
             et.endIcon(R.drawable.ic_search) { doSearch() }
+            cb.setOnCheckedChangeListener { _, on -> deep = on }
             addView(cb)
         }
-        searchPanel?.visibility = if (showSearch) View.VISIBLE else View.GONE
-
-        content.hrow {
-            button(tr("Baru", "New")) { newItem() }
-            val clip = st.clipPaths.size
-            val b = button(
-                if (clip == 0) tr("Tempel", "Paste") else tr("Tempel", "Paste") + " (" + clip + (if (st.clipCut) " ✂" else "") + ")",
-                true
-            ) { paste() }
-            if (clip == 0) b.setDimmed(true)
-        }
-
-        val sb = LinearLayout(ctx)
-        sb.orientation = LinearLayout.VERTICAL
-        content.addView(sb, LinearLayout.LayoutParams(MATCH, WRAP))
-        selBox = sb
-        val lb = content.card { }
-        listBox = lb
-        renderSel()
-        renderList()
     }
 
     override fun handleBack(): Boolean {

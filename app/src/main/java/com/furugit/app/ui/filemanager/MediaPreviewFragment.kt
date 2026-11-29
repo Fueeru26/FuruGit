@@ -19,6 +19,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
 import com.furugit.app.MainActivity
+import com.furugit.app.R
 import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.fmtBytes
 import com.furugit.app.core.common.friendly
@@ -28,7 +29,7 @@ import com.furugit.app.core.storage.FileOps
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
 import com.furugit.app.ui.components.Fonts
-import com.furugit.app.ui.components.FuruButton
+import com.furugit.app.ui.components.FuruIconButton
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.Pal
 import com.furugit.app.ui.components.VideoTextureView
@@ -264,13 +265,18 @@ class MediaPreviewFragment : BaseFragment() {
         val seek = SeekBar(ctx)
         box.addView(seek, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(8) })
         var dragging = false
-        var playBtn: FuruButton? = null
+        var playBtn: FuruIconButton? = null
+        var shownPlaying: Boolean? = null
         fun update() {
             val d = dur()
             seek.max = maxOf(d, 1)
             if (!dragging) seek.progress = pos()
             time.text = fmtMs(pos()) + " / " + fmtMs(d)
-            playBtn?.text = if (playing()) tr("Jeda", "Pause") else tr("Putar", "Play")
+            val pl = playing()
+            if (shownPlaying != pl) {
+                shownPlaying = pl
+                playBtn?.setIconRes(if (pl) R.drawable.ic_pause else R.drawable.ic_play)
+            }
         }
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -287,29 +293,34 @@ class MediaPreviewFragment : BaseFragment() {
                 update()
             }
         })
-        box.hrow {
-            playBtn = button(tr("Putar", "Play")) {
-                val p = player
-                if (!ready || p == null) {
-                    Dialogs.toast(ctx, tr("Masih disiapkan atau tidak bisa diputar.", "Still preparing, or it cannot be played."))
-                } else {
-                    try {
-                        if (p.isPlaying) p.pause() else p.start()
-                    } catch (e: Exception) {
-                        status?.text = tr("Tidak bisa diputar.", "Cannot be played.")
-                    }
-                }
-                update()
-            }
-            button("−10 " + tr("dtk", "s"), true) {
-                if (ready) player?.seekTo((pos() - 10000).coerceAtLeast(0))
-                update()
-            }
-            button("+10 " + tr("dtk", "s"), true) {
-                if (ready) player?.seekTo((pos() + 10000).coerceAtMost(dur()))
-                update()
-            }
+        val row = box.hrow {}
+        val minus = row.button("−10 " + tr("dtk", "s"), true) {
+            if (ready) player?.seekTo((pos() - 10000).coerceAtLeast(0))
+            update()
         }
+        val play = FuruIconButton(ctx, true)
+        play.contentDescription = tr("Putar / Jeda", "Play / Pause")
+        play.setIconRes(R.drawable.ic_play)
+        play.setOnClickListener {
+            val p = player
+            if (!ready || p == null) {
+                Dialogs.toast(ctx, tr("Masih disiapkan atau tidak bisa diputar.", "Still preparing, or it cannot be played."))
+            } else {
+                try {
+                    if (p.isPlaying) p.pause() else p.start()
+                } catch (e: Exception) {
+                    status?.text = tr("Tidak bisa diputar.", "Cannot be played.")
+                }
+            }
+            update()
+        }
+        playBtn = play
+        row.addView(play, LinearLayout.LayoutParams(ctx.dp(72), ctx.dp(44)).apply { marginEnd = ctx.dp(8) })
+        val plus = row.button("+10 " + tr("dtk", "s"), true) {
+            if (ready) player?.seekTo((pos() + 10000).coerceAtMost(dur()))
+            update()
+        }
+        (plus.layoutParams as LinearLayout.LayoutParams).marginEnd = 0
         onTick = { update() }
         val t = object : Runnable {
             override fun run() {

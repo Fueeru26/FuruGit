@@ -160,7 +160,7 @@ class TextEditorFragment : BaseFragment() {
         bodyBox = content.card { }
         val ab = LinearLayout(ctx)
         ab.orientation = LinearLayout.VERTICAL
-        content.addView(ab, LinearLayout.LayoutParams(MATCH, WRAP))
+        content.addView(ab, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
         actionBox = ab
         renderBody()
     }

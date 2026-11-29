@@ -146,8 +146,11 @@ open class FuruButton(context: Context, private val primary: Boolean) : AppCompa
     }
 }
 
-/** Tombol persegi berisi satu ikon di tengah (gaya tombol sekunder). [active] mewarnai ikon dengan warna aksen. */
-class FuruIconButton(context: Context) : FuruButton(context, false) {
+/**
+ * Tombol persegi berisi satu ikon di tengah. Ikon dipasang sebagai compound drawable dan diposisikan ke tengah lewat
+ * padding kiri. [filled] memakai gaya tombol utama; [active] mewarnai ikon dengan warna aksen.
+ */
+class FuruIconButton(context: Context, private val filled: Boolean = false) : FuruButton(context, filled) {
     private val ipal = Pal.of(context)
     private val size = context.dp(26)
     private var icon: Drawable? = null
@@ -160,34 +163,38 @@ class FuruIconButton(context: Context) : FuruButton(context, false) {
             invalidate()
         }
 
-    /** Ikon dari vektor; warna mengikuti teks atau aksen saat [active]. */
+    /** Ikon dari vektor; warna mengikuti teks tombol atau aksen saat [active]. */
     fun setIconRes(res: Int) {
         val d = AppCompatResources.getDrawable(context, res)?.mutate() ?: return
-        icon = d
         tinted = true
-        d.setBounds(0, 0, size, size)
+        show(d)
         tint()
-        invalidate()
     }
 
     /** Ikon gambar sendiri (tidak diwarnai ulang). */
     fun setIconDrawable(d: Drawable) {
-        icon = d
         tinted = false
+        show(d)
+    }
+
+    private fun show(d: Drawable) {
+        icon = d
         d.setBounds(0, 0, size, size)
+        setCompoundDrawables(d, null, null, null)
+        centerIcon(width)
         invalidate()
     }
 
-    private fun tint() {
-        if (tinted) icon?.setTint(if (active) ipal.accent else ipal.text)
+    private fun centerIcon(w: Int) {
+        if (w > 0) setPadding(maxOf(0, (w - size) / 2), 0, 0, 0)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val d = icon ?: return
-        canvas.save()
-        canvas.translate((width - size) / 2f, (height - size) / 2f)
-        d.draw(canvas)
-        canvas.restore()
+    private fun tint() {
+        if (tinted) icon?.setTint(if (active) ipal.accent else if (filled) ipal.onGrad else ipal.text)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        centerIcon(w)
     }
 }
