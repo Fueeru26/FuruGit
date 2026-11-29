@@ -26,6 +26,7 @@ import com.furugit.app.core.storage.FileKind
 import com.furugit.app.core.storage.FileOps
 import com.furugit.app.core.storage.FileSort
 import com.furugit.app.core.storage.StorageAccess
+import com.furugit.app.core.storage.TrashBin
 import com.furugit.app.data.preferences.RepoStore
 import com.furugit.app.github.releases.Updater
 import com.furugit.app.ui.components.BaseFragment
@@ -149,7 +150,7 @@ class FileManagerFragment : BaseFragment() {
 
         content.hrow {
             button(tr("Baru", "New")) { newItem() }
-            val clip = st.clipPaths.size
+            val clip = if (st.clipZip != null) st.clipZipPaths.size else st.clipPaths.size
             val b = button(
                 if (clip == 0) tr("Tempel", "Paste") else tr("Tempel", "Paste") + " (" + clip + (if (st.clipCut) " ✂" else "") + ")",
                 true
@@ -160,6 +161,15 @@ class FileManagerFragment : BaseFragment() {
         val lb = content.card { }
         listBox = lb
         renderList()
+        content.button(tr("Tempat Sampah", "Trash"), true) {
+            (requireActivity() as MainActivity).push(TrashFragment(), tr("Tempat Sampah", "Trash"))
+        }
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                TrashBin.purgeExpired()
+            } catch (e: Exception) {
+            }
+        }
     }
 
     private fun buildSortPanel(host: LinearLayout) {
@@ -396,14 +406,7 @@ class FileManagerFragment : BaseFragment() {
             FileKind.FOLDER -> go(f)
             FileKind.TEXT -> push(TextEditorFragment.of(f.absolutePath), f.name)
             FileKind.IMAGE, FileKind.AUDIO, FileKind.VIDEO -> push(MediaPreviewFragment.of(f.absolutePath), f.name)
-            FileKind.ZIP -> actionsFor(
-                f,
-                listOf(
-                    Pair(tr("Ekstrak di sini", "Extract here"), { extract(f) }),
-                    Pair(tr("Detail", "Details"), { details(listOf(f)) }),
-                    Pair(tr("Buka dengan aplikasi lain", "Open with another app"), { FileIntents.open(ctx, f) })
-                )
-            )
+            FileKind.ZIP -> push(ZipBrowserFragment.of(f.absolutePath), f.name)
             FileKind.APK -> actionsFor(
                 f,
                 listOf(
@@ -494,6 +497,8 @@ class FileManagerFragment : BaseFragment() {
     // ───────────── salin / potong / tempel ─────────────
 
     private fun toClip(cut: Boolean) {
+        st.clipZip = null
+        st.clipZipPaths = emptyList()
         st.clipPaths = selected.toList()
         st.clipCut = cut
         selected.clear()
@@ -501,7 +506,42 @@ class FileManagerFragment : BaseFragment() {
         refresh()
     }
 
+    private fun pasteFromZip() {
+        val zip = File(st.clipZip ?: return)
+        val paths = st.clipZipPaths
+        val conflict = paths.any { File(dir, it.trimEnd('/').substringAfterLast('/')).exists() }
+        val doExtract = { policy: Conflict ->
+            val cut = st.clipCut
+            val target = dir
+            work({
+                val n = FileOps.zipExtract(zip, paths, target, policy)
+                if (cut) FileOps.zipRemove(zip, paths)
+                n
+            }) { n ->
+                if (cut) {
+                    st.clipZip = null
+                    st.clipZipPaths = emptyList()
+                }
+                changed()
+                Dialogs.toast(ctx, n.toString() + tr(" berkas diekstrak", " files extracted"))
+                refresh()
+            }
+        }
+        if (!conflict) {
+            doExtract(Conflict.RENAME)
+        } else {
+            Dialogs.choose(
+                ctx, tr("Sebagian sudah ada di folder ini", "Some already exist in this folder"),
+                listOf(tr("Simpan keduanya (ganti nama)", "Keep both (rename)"), tr("Timpa", "Overwrite"), tr("Lewati", "Skip"))
+            ) { i -> doExtract(Conflict.values()[i]) }
+        }
+    }
+
     private fun paste() {
+        if (st.clipZip != null) {
+            pasteFromZip()
+            return
+        }
         if (st.clipPaths.isEmpty()) {
             Dialogs.toast(ctx, tr("Papan klip kosong", "Clipboard is empty"))
             return
@@ -533,7 +573,8 @@ class FileManagerFragment : BaseFragment() {
 
     // ───────────── hapus ─────────────
 
-    private fun confirmDelete() {
+    /** Hapus permanen (tanpa Tempat Sampah). */
+    private fun confirmDeleteForever() {
         val files = selFiles()
         val repo = RepoStore.active()?.let { File(it.path).canonicalPath }
         var danger = false
@@ -563,6 +604,43 @@ class FileManagerFragment : BaseFragment() {
         }
     }
 
+    /** Hapus biasa: item dipindah ke Tempat Sampah dan bisa dipulihkan selama ${TrashBin.DAYS} hari. */
+    private fun confirmDelete() {
+        val files = selFiles()
+        val repo = RepoStore.active()?.let { File(it.path).canonicalPath }
+        var danger = false
+        if (repo != null) {
+            for (f in files) {
+                val c = f.canonicalPath
+                if (c == repo || repo.startsWith(c + "/") || c == "$repo/.git" || c.startsWith("$repo/.git/")) danger = true
+            }
+        }
+        val names = files.take(5).joinToString("\n") { "• " + it.name } + (if (files.size > 5) "\n…" else "")
+        val warn = if (danger) "\n\n⚠ " + tr("Ini mencakup folder repository aktif atau folder .git.", "This includes the active repository folder or its .git folder.") else ""
+        Dialogs.confirm(
+            ctx, tr("Pindahkan ", "Move ") + files.size + tr(" item ke Tempat Sampah?", " items to the Trash?"),
+            names + "\n\n" + tr("Bisa dipulihkan dari Tempat Sampah selama ${TrashBin.DAYS} hari.", "Can be restored from the Trash for ${TrashBin.DAYS} days.") + warn,
+            tr("Pindahkan", "Move")
+        ) {
+            work({
+                var fail = 0
+                for (f in files) {
+                    try {
+                        TrashBin.moveToTrash(f)
+                    } catch (e: Exception) {
+                        fail++
+                    }
+                }
+                fail
+            }) { fail ->
+                selected.clear()
+                changed()
+                if (fail > 0) Dialogs.result(ctx, false, fail.toString() + tr(" item gagal dipindahkan.", " items could not be moved."))
+                refresh()
+            }
+        }
+    }
+
     // ───────────── aksi lainnya ─────────────
 
     private fun moreActions() {
@@ -585,6 +663,7 @@ class FileManagerFragment : BaseFragment() {
             add(tr("Detail", "Details")) { details(files) }
         }
         add(tr("Kompres ke ZIP", "Compress to ZIP")) { compress(files) }
+        add(tr("Hapus permanen (tanpa sampah)", "Delete forever (skip the trash)")) { confirmDeleteForever() }
         add(tr("Pilih semua di folder ini", "Select all in this folder")) {
             for (f in shown) selected.add(f.absolutePath)
             renderList()

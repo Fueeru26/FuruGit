@@ -3,14 +3,17 @@ package com.furugit.app.ui.history
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.EditText
 import android.widget.LinearLayout
 import com.furugit.app.R
 import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.fmtTime
+import com.furugit.app.core.common.tr
 import com.furugit.app.core.common.tx
 import com.furugit.app.git.branch.GitBranch
 import com.furugit.app.git.history.CommitInfo
 import com.furugit.app.git.history.GitHistory
+import com.furugit.app.git.history.GitRewrite
 import com.furugit.app.git.remote.GitRemote
 import com.furugit.app.git.remote.GitSync
 import com.furugit.app.git.repository.GitProgress
@@ -24,6 +27,7 @@ import com.furugit.app.ui.components.button
 import com.furugit.app.ui.components.dp
 import com.furugit.app.ui.components.hint
 import com.furugit.app.ui.components.hrow
+import com.furugit.app.ui.components.input
 import com.furugit.app.ui.components.label
 import com.furugit.app.ui.components.rowCard
 import org.eclipse.jgit.api.ResetCommand
@@ -40,6 +44,11 @@ class HistoryFragment : BaseFragment() {
             button("Branch: " + (viewRef ?: "HEAD"), true) { pickBranch(r) }
             button("Tags", true) { showTags(r) }
         }
+        content.hrow {
+            button("Amend", true) { amend(r) }
+            button(tr("Undo commit", "Undo commit"), true) { undoLast(r) }
+            button("Squash", true) { squash(r) }
+        }
         val list = LinearLayout(ctx)
         list.orientation = LinearLayout.VERTICAL
         content.addView(list, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
@@ -51,6 +60,76 @@ class HistoryFragment : BaseFragment() {
                     c.shortId + " · " + c.author + " · " + fmtTime(c.time), onClick = { commitActions(r, c) })
             }
             if (commits.isNotEmpty()) list.hint("Menampilkan maksimal 150 commit terbaru.")
+        }
+    }
+
+    private fun amend(r: RepoEntry) {
+        gitQuiet("Pesan commit", { GitRepository.use(r.path) { GitHistory.lastMessage(it) } }) { last ->
+            if (last == null) {
+                Dialogs.toast(ctx, tr("Belum ada commit", "No commits yet"))
+                return@gitQuiet
+            }
+            var et: EditText? = null
+            Dialogs.form(ctx, tr("Amend commit terakhir", "Amend the last commit"), "Amend", { box ->
+                box.hint(
+                    tr(
+                        "Perubahan yang sudah di-stage ikut masuk ke commit terakhir. Bila commit sudah di-push, riwayatnya berubah dan Push biasa akan ditolak (FuruGit tidak pernah force push).",
+                        "Staged changes are added to the last commit. If it was already pushed, its history changes and a normal Push is rejected (FuruGit never force-pushes)."
+                    )
+                )
+                et = box.input(tr("Pesan commit", "Commit message"), last, true)
+            }) {
+                val m = et?.text?.toString()?.trim().orEmpty()
+                git("Amend commit", { GitRepository.use(r.path) { GitRewrite.amend(it, m) } }) { refresh() }
+            }
+        }
+    }
+
+    private fun undoLast(r: RepoEntry) {
+        val opts = listOf(
+            tr("Undo, perubahan tetap di-stage (soft)", "Undo, keep the changes staged (soft)"),
+            tr("Undo, perubahan jadi belum di-stage (mixed)", "Undo, make the changes unstaged (mixed)")
+        )
+        Dialogs.choose(ctx, tr("Undo commit terakhir", "Undo the last commit"), opts) { i ->
+            sure(
+                tr("Undo commit terakhir?", "Undo the last commit?"),
+                tr("Commit dibatalkan, isi perubahannya tidak hilang. Bisa dipulihkan lewat Reflog.", "The commit is undone but its changes are kept. It can be recovered through the Reflog."),
+                "Undo"
+            ) {
+                git("Undo commit", { GitRepository.use(r.path) { GitRewrite.undoLast(it, i == 0) } }) { msg ->
+                    Dialogs.toast(ctx, tr("Dibatalkan: ", "Undone: ") + msg)
+                    refresh()
+                }
+            }
+        }
+    }
+
+    private fun squash(r: RepoEntry) {
+        Dialogs.prompt(ctx, "Squash", tr("Gabungkan berapa commit terakhir? (2 atau lebih)", "How many latest commits to squash? (2 or more)"), "2") { text ->
+            val n = text.toIntOrNull()
+            if (n == null || n < 2) {
+                Dialogs.toast(ctx, tr("Isi angka 2 atau lebih", "Enter a number of 2 or more"))
+                return@prompt
+            }
+            gitQuiet("Pesan commit", { GitRepository.use(r.path) { GitRewrite.recentMessages(it, n) } }) { msgs ->
+                if (msgs.size < n) {
+                    Dialogs.toast(ctx, tr("Riwayat hanya punya ", "The history only has ") + msgs.size + tr(" commit", " commits"))
+                    return@gitQuiet
+                }
+                var et: EditText? = null
+                Dialogs.form(ctx, "Squash $n commit", "Squash", { box ->
+                    box.hint(
+                        tr(
+                            "Commit-commit ini digabung jadi satu. Perubahan yang sudah di-stage harus kosong. Bila sudah di-push, Push biasa akan ditolak.",
+                            "These commits become one. There must be no staged changes. If already pushed, a normal Push is rejected."
+                        )
+                    )
+                    et = box.input(tr("Pesan commit baru", "New commit message"), msgs.joinToString("\n") { "- $it" }, true)
+                }) {
+                    val m = et?.text?.toString()?.trim().orEmpty()
+                    git("Squash $n commit", { GitRepository.use(r.path) { GitRewrite.squash(it, n, m) } }) { refresh() }
+                }
+            }
         }
     }
 

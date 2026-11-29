@@ -27,6 +27,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
 import com.furugit.app.core.common.L
 import com.furugit.app.core.common.tr
 import com.furugit.app.core.common.tx
@@ -44,11 +45,13 @@ import com.furugit.app.ui.components.EntranceClock
 import com.furugit.app.ui.components.Fonts
 import com.furugit.app.ui.components.GlassCard
 import com.furugit.app.ui.components.GlassNav
+import com.furugit.app.ui.components.GlassPopup
 import com.furugit.app.ui.components.Keyboard
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.PageTransitions
 import com.furugit.app.ui.components.Pal
 import com.furugit.app.ui.components.Palette
+import com.furugit.app.ui.components.PopupItem
 import com.furugit.app.ui.components.TopCropImageView
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.dp
@@ -56,12 +59,14 @@ import com.furugit.app.ui.components.pressScale
 import com.furugit.app.ui.components.redDot
 import com.furugit.app.ui.history.HistoryFragment
 import com.furugit.app.ui.manage.ManageFragment
+import com.furugit.app.ui.notifications.NotificationCenter
 import com.furugit.app.ui.repository.RepoFragment
 import com.furugit.app.ui.settings.SettingsHomeFragment
 import com.furugit.app.ui.settings.UpdateDialogs
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import java.lang.ref.WeakReference
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -104,6 +109,7 @@ class MainActivity : AppCompatActivity() {
 
     // pembaruan versi (seperti FuruArc): titik merah di ikon gear + jendela pengumuman sekali per versi
     private lateinit var gearDot: View
+    private lateinit var bellDot: View
     private var announceDlg: androidx.appcompat.app.AlertDialog? = null
     private var destroying = false
     private val upListener: () -> Unit = {
@@ -251,6 +257,28 @@ class MainActivity : AppCompatActivity() {
         }
         gearDot.visibility = View.GONE
         gearBox.addView(gearDot)
+        // ikon lonceng notifikasi di kiri gear: menu pop-up daftar notifikasi, titik merah bila ada yang baru
+        val bell = ImageView(this)
+        bell.setImageResource(R.drawable.ic_bell)
+        bell.imageTintList = ColorStateList.valueOf(pal.text)
+        bell.scaleType = ImageView.ScaleType.CENTER
+        val bellBox = FrameLayout(this)
+        bellBox.clipChildren = false
+        bellBox.contentDescription = tr("Notifikasi", "Notifications")
+        bellBox.isClickable = true
+        bellBox.setOnClickListener { showNotifications(bellBox) }
+        bellBox.pressScale(0.9f)
+        bellBox.addView(bell, FrameLayout.LayoutParams(MATCH, MATCH))
+        bellDot = redDot(9)
+        (bellDot.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = Gravity.TOP or Gravity.END
+            topMargin = dp(10)
+            marginEnd = dp(8)
+        }
+        bellDot.visibility = View.GONE
+        bellBox.addView(bellDot)
+        NotificationCenter.onChanged = { bellDot.visibility = if (NotificationCenter.hasUnseen) View.VISIBLE else View.GONE }
+        tabHeader.addView(bellBox, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = -dp(4) })
         // area sentuh 48dp, tetapi ikon 24dp sejajar dengan tepi isi
         tabHeader.addView(gearBox, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = -dp(12) })
         header.addView(tabHeader, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -349,8 +377,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showNotifications(anchor: View) {
+        val list = NotificationCenter.items
+        val menu = if (list.isEmpty()) {
+            listOf(PopupItem(R.drawable.ic_bell, tr("Tidak ada notifikasi", "No notifications"), tr("Semua beres untuk repository aktif.", "All clear for the active repository.")) { })
+        } else {
+            list.take(8).map { n -> PopupItem(n.icon, n.title, n.sub) { n.open(this) } }
+        }
+        GlassPopup.show(anchor, menu, 290)
+        NotificationCenter.markSeen()
+        lifecycleScope.launch { NotificationCenter.refresh(true) }
+    }
+
     override fun onResume() {
         super.onResume()
+        lifecycleScope.launch { NotificationCenter.refresh() }
         com.furugit.app.github.artifacts.Downloads.host = java.lang.ref.WeakReference(this)
         // izin akses file baru diberikan (dari layar pengaturan sistem): muat ulang semua tab
         val ok = StorageAccess.hasAccess(this)

@@ -13,6 +13,7 @@ import com.furugit.app.git.status.GitStatus
 import com.furugit.app.github.actions.GhRest
 import com.furugit.app.github.issues.IssuesApi
 import com.furugit.app.github.pullrequests.PullRequestsApi
+import com.furugit.app.ui.artifacts.ArtifactsCachesFragment
 import com.furugit.app.ui.branch.BranchesFragment
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.MenuDot
@@ -22,6 +23,7 @@ import com.furugit.app.ui.history.HistoryFragment
 import com.furugit.app.ui.ignore.IgnoreFragment
 import com.furugit.app.ui.issues.IssuesFragment
 import com.furugit.app.ui.pullrequests.PullRequestsFragment
+import com.furugit.app.ui.reflog.ReflogFragment
 import com.furugit.app.ui.releases.ReleasesFragment
 import com.furugit.app.ui.repobrowser.RepoBrowserFragment
 import com.furugit.app.ui.secrets.SecretsFragment
@@ -62,6 +64,14 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_actions, tr("Pengelola Workflow", "Workflow Manager"),
             tr("Jalankan workflow dengan input, aktifkan atau nonaktifkan, lihat riwayat run, dan edit YAML.", "Run workflows with inputs, enable or disable them, see run history, and edit the YAML.")
         ) { WorkflowsFragment() }
+        val artifacts = Menu(
+            R.drawable.ic_stash, tr("Pengelola Artefak dan Cache", "Artifact & Cache Manager"),
+            tr("Lihat, unduh, dan hapus artefak serta cache GitHub Actions untuk menghemat kuota.", "View, download, and delete GitHub Actions artifacts and caches to save quota.")
+        ) { ArtifactsCachesFragment() }
+        val reflog = Menu(
+            R.drawable.ic_restore, tr("Reflog & Pemulihan", "Reflog & Recovery"),
+            tr("Temukan commit yang hilang setelah Reset atau Undo, lalu pulihkan jadi branch.", "Find commits lost after a Reset or Undo, then recover them as a branch.")
+        ) { ReflogFragment() }
         val secrets = Menu(
             R.drawable.ic_secret, tr("Secrets & Variabel", "Secrets & Variables"),
             tr("Kelola secrets (terenkripsi) dan variabel GitHub Actions repository ini.", "Manage this repository's GitHub Actions secrets (encrypted) and variables.")
@@ -94,7 +104,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(repoBrowser, files, releases, workflows, secrets, sync, branch, stash, prs, history, issues, ignore)) {
+        for (m in listOf(repoBrowser, files, releases, workflows, artifacts, secrets, sync, branch, stash, prs, history, reflog, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

@@ -1,6 +1,7 @@
 package com.furugit.app.github.artifacts
 
 import com.furugit.app.core.common.GitUserError
+import com.furugit.app.core.common.L
 import com.furugit.app.github.actions.GhRepo
 import com.furugit.app.github.actions.GhRest
 import java.io.File
@@ -20,6 +21,25 @@ object ArtifactsApi {
             Artifact(o.getLong("id"), o.optString("name"), o.optLong("size_in_bytes"), o.optBoolean("expired"))
         }
     }
+
+    /** Semua artefak repository, terbaru dulu. */
+    suspend fun listAll(r: GhRepo, page: Int = 1, perPage: Int = 30): List<RepoArtifact> {
+        val arr = JSONObject(GhRest.call("GET", "${r.base}/actions/artifacts?per_page=$perPage&page=$page", r.token)).optJSONArray("artifacts") ?: JSONArray()
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            val run = o.optJSONObject("workflow_run")
+            RepoArtifact(
+                o.getLong("id"), o.optString("name"), o.optLong("size_in_bytes"), o.optBoolean("expired"),
+                GhRest.parseTime(o.optString("created_at")), run?.optLong("id") ?: 0L, run?.optString("head_branch") ?: ""
+            )
+        }
+    }
+
+    suspend fun delete(r: GhRepo, id: Long) {
+        GhRest.call("DELETE", "${r.base}/actions/artifacts/$id", r.token)
+    }
+
+    fun zipUrl(r: GhRepo, id: Long): String = "${r.base}/actions/artifacts/$id/zip"
 
     /** Mengunduh [apiUrl] ke [dest] lewat file sementara .part; [onBytes] dipanggil tiap potongan data. Bisa dibatalkan. */
     suspend fun downloadTo(r: GhRepo, apiUrl: String, dest: File, onBytes: (Long) -> Unit) = withContext(Dispatchers.IO) {

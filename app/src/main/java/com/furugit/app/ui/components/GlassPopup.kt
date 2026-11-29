@@ -15,7 +15,7 @@ import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 
-class PopupItem(val icon: Int, val label: String, val onClick: () -> Unit)
+class PopupItem(val icon: Int, val label: String, val sub: String? = null, val onClick: () -> Unit)
 
 /** Menu kecil bergaya kaca yang muncul di bawah tombol [anchor], dengan panah penunjuk ke tombolnya. */
 object GlassPopup {
@@ -32,10 +32,10 @@ object GlassPopup {
         }
     }
 
-    fun show(anchor: View, items: List<PopupItem>) {
+    fun show(anchor: View, items: List<PopupItem>, widthDp: Int = 220) {
         val ctx = anchor.context
         val pal = Pal.of(ctx)
-        val width = ctx.dp(220)
+        val width = ctx.dp(widthDp)
         val edge = ctx.dp(10)
         val root = LinearLayout(ctx)
         root.orientation = LinearLayout.VERTICAL
@@ -70,12 +70,24 @@ object GlassPopup {
             iv.setImageResource(item.icon)
             iv.imageTintList = ColorStateList.valueOf(pal.accent)
             row.addView(iv, LinearLayout.LayoutParams(ctx.dp(24), ctx.dp(24)))
+            val col = LinearLayout(ctx)
+            col.orientation = LinearLayout.VERTICAL
             val tv = TextView(ctx)
             tv.text = item.label
             tv.textSize = 16f
             tv.typeface = Fonts.regular(ctx)
             tv.setTextColor(pal.text)
-            row.addView(tv, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = ctx.dp(14) })
+            col.addView(tv, LinearLayout.LayoutParams(MATCH, WRAP))
+            if (!item.sub.isNullOrEmpty()) {
+                val sv = TextView(ctx)
+                sv.text = item.sub
+                sv.textSize = 12f
+                sv.maxLines = 2
+                sv.typeface = Fonts.regular(ctx)
+                sv.setTextColor(pal.muted)
+                col.addView(sv, LinearLayout.LayoutParams(MATCH, WRAP))
+            }
+            row.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = ctx.dp(14) })
             row.setOnClickListener {
                 pw.dismiss()
                 items[i].onClick()

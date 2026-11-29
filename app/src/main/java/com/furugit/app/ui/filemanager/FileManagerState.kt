@@ -11,4 +11,8 @@ object FileManagerState {
     var showHidden = true
     var clipPaths: List<String> = emptyList()
     var clipCut = false
+
+    /** Papan klip dari isi ZIP: berkas ZIP dan entri di dalamnya (sama dengan [clipPaths], hanya satu yang terisi). */
+    var clipZip: String? = null
+    var clipZipPaths: List<String> = emptyList()
 }

@@ -17,6 +17,12 @@ enum class FileSort { NAME, SIZE, DATE, TYPE }
 /** Cara menangani file tujuan yang sudah ada saat menempel. */
 enum class Conflict { RENAME, OVERWRITE, SKIP }
 
+/** Satu entri di dalam ZIP ([name] memakai "/" sebagai pemisah; folder berakhiran "/"). */
+class ZipEntryInfo(val name: String, val isDir: Boolean, val size: Long, val time: Long)
+
+/** Isi satu level di dalam ZIP: berkas atau folder (folder menghitung jumlah berkas dan total ukuran di bawahnya). */
+class ZipChild(val name: String, val path: String, val isDir: Boolean, var size: Long, var time: Long, var count: Int)
+
 class TreeStats(val files: Int, val folders: Int, val bytes: Long)
 
 class PasteResult(val done: Int, val skipped: Int, val failed: List<String>)
@@ -79,7 +85,7 @@ object FileOps {
     }
 
     fun list(dir: File, showHidden: Boolean): List<File> =
-        (dir.listFiles() ?: emptyArray()).filter { showHidden || !it.name.startsWith(".") }
+        (dir.listFiles() ?: emptyArray()).filter { (showHidden || !it.name.startsWith(".")) && it.name != TrashBin.NAME }
 
     private class Meta(val f: File, val dir: Boolean, val size: Long, val mod: Long, val name: String, val ext: String)
 
@@ -286,5 +292,109 @@ object FileOps {
             }
         }
         return md.digest().joinToString("") { String.format("%02x", it) }
+    }
+
+    // ───────────── isi ZIP tanpa mengekstrak ─────────────
+
+    fun zipEntries(zip: File): List<ZipEntryInfo> = ZipFile(zip).use { zf ->
+        zf.entries().asSequence().map { ZipEntryInfo(it.name, it.isDirectory, maxOf(it.size, 0L), it.time) }.toList()
+    }
+
+    /** Isi langsung folder [prefix] ("" untuk akar, "a/b/" untuk subfolder). */
+    fun zipChildren(all: List<ZipEntryInfo>, prefix: String): List<ZipChild> {
+        val map = LinkedHashMap<String, ZipChild>()
+        for (e in all) {
+            if (!e.name.startsWith(prefix) || e.name == prefix) continue
+            val rest = e.name.substring(prefix.length)
+            val seg = rest.substringBefore('/')
+            if (seg.isEmpty()) continue
+            val dir = rest.contains('/')
+            val c = map.getOrPut(seg) { ZipChild(seg, prefix + seg + (if (dir) "/" else ""), dir, 0L, 0L, 0) }
+            if (dir) {
+                if (!e.isDir) {
+                    c.count++
+                    c.size += e.size
+                }
+                if (e.time > c.time) c.time = e.time
+            } else {
+                c.size = e.size
+                c.time = e.time
+            }
+        }
+        return map.values.toList()
+    }
+
+    private fun zipOwner(paths: List<String>, name: String): String? =
+        paths.firstOrNull { p -> if (p.endsWith("/")) name.startsWith(p) else name == p }
+
+    /** Mengekstrak entri [paths] (berkas, atau folder berakhiran "/") dari [zip] ke [destDir]. Mengembalikan jumlah berkas. */
+    fun zipExtract(zip: File, paths: List<String>, destDir: File, policy: Conflict): Int {
+        destDir.mkdirs()
+        val destCanon = destDir.canonicalFile
+        val tops = HashMap<String, String>()
+        for (p in paths) {
+            val name = p.trimEnd('/').substringAfterLast('/')
+            var final = name
+            if (File(destDir, name).exists()) {
+                when (policy) {
+                    Conflict.RENAME -> final = uniqueFile(destDir, name).name
+                    Conflict.OVERWRITE -> {}
+                    Conflict.SKIP -> final = ""
+                }
+            }
+            tops[p] = final
+        }
+        var n = 0
+        ZipFile(zip).use { zf ->
+            for (e in zf.entries().asSequence()) {
+                val owner = zipOwner(paths, e.name) ?: continue
+                val final = tops[owner].orEmpty()
+                if (final.isEmpty()) continue
+                val clean = owner.trimEnd('/')
+                val top = clean.substringAfterLast('/')
+                val parent = clean.substringBeforeLast('/', "")
+                val baseLen = if (parent.isEmpty()) 0 else parent.length + 1
+                val rel = final + e.name.substring(baseLen).removePrefix(top)
+                val target = File(destDir, rel).canonicalFile
+                if (target != destCanon && !target.path.startsWith(destCanon.path + File.separator)) {
+                    throw GitUserError("Isi zip tidak aman (mencoba keluar dari folder tujuan).")
+                }
+                if (e.isDirectory) {
+                    target.mkdirs()
+                } else {
+                    target.parentFile?.mkdirs()
+                    zf.getInputStream(e).use { ins -> target.outputStream().use { ins.copyTo(it) } }
+                    n++
+                }
+            }
+        }
+        return n
+    }
+
+    /** Menulis ulang [zip] tanpa entri [paths] (berkas, atau folder berakhiran "/"). Mengembalikan jumlah entri yang dibuang. */
+    fun zipRemove(zip: File, paths: List<String>): Int {
+        val tmp = File(zip.parentFile, zip.name + ".tmp")
+        var removed = 0
+        try {
+            ZipFile(zip).use { zf ->
+                ZipOutputStream(tmp.outputStream().buffered()).use { zos ->
+                    for (e in zf.entries().asSequence()) {
+                        if (zipOwner(paths, e.name) != null) {
+                            removed++
+                            continue
+                        }
+                        val ne = ZipEntry(e.name)
+                        if (e.time > 0) ne.time = e.time
+                        zos.putNextEntry(ne)
+                        if (!e.isDirectory) zf.getInputStream(e).use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+            }
+            if (!zip.delete() || !tmp.renameTo(zip)) throw GitUserError("Gagal menyimpan ZIP.")
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+        return removed
     }
 }
