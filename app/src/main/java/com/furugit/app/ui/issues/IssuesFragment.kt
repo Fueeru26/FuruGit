@@ -16,6 +16,7 @@ import com.furugit.app.github.issues.Issue
 import com.furugit.app.github.issues.IssuesApi
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.ItemMeta
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.button
@@ -112,17 +113,24 @@ class IssuesFragment : BaseFragment() {
         }
         add(tr("Lihat detail", "View details")) { detail(gh, i) }
         add(tr("Komentar", "Comment")) { comment(gh, i) }
+        add("Label…") { meta(gh).labels(i.number, i.labels) }
+        add("Assignee…") { meta(gh).assignees(i.number, i.assignees) }
+        add("Milestone…") { meta(gh).milestone(i.number) }
         if (i.isOpen) add(tr("Tutup masalah", "Close issue")) { setState(gh, i, false) }
         else add(tr("Buka kembali", "Reopen")) { setState(gh, i, true) }
         add(tr("Buka di GitHub", "Open on GitHub")) { ctx.openLink(i.url) }
         Dialogs.choose(ctx, "#" + i.number, acts.map { it.first }) { acts[it].second() }
     }
 
+    private fun meta(g: GhRepo) = ItemMeta(ctx, g, { block, done -> work(block) { done() } }) { refresh() }
+
     private fun detail(gh: GhRepo, i: Issue) {
         gitQuiet("Issue #" + i.number, { IssuesApi.comments(gh, i.number) }) { comments ->
             val sb = StringBuilder()
             sb.append(statusOf(i)).append(" · ").append(tr("Oleh ", "By ")).append(i.author).append(" · ").append(fmtTime(i.time)).append("\n")
-            if (i.labels.isNotEmpty()) sb.append(i.labels.joinToString(", ")).append("\n")
+            if (i.labels.isNotEmpty()) sb.append("Label: ").append(i.labels.joinToString(", ")).append("\n")
+            if (i.assignees.isNotEmpty()) sb.append("Assignee: ").append(i.assignees.joinToString(", ")).append("\n")
+            if (i.milestone.isNotEmpty()) sb.append("Milestone: ").append(i.milestone).append("\n")
             sb.append("\n").append(i.body.ifBlank { tr("(tanpa deskripsi)", "(no description)") }.take(1500))
             if (comments.isNotEmpty()) {
                 sb.append("\n\n— ").append(tr("Komentar", "Comments")).append(" —")

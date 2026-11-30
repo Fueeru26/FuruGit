@@ -27,7 +27,9 @@ object IssuesApi {
             comments = o.optInt("comments"),
             labels = labels,
             time = GhRest.parseTime(o.optString("created_at")),
-            url = o.optString("html_url")
+            url = o.optString("html_url"),
+            assignees = (o.optJSONArray("assignees") ?: JSONArray()).let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("login") } },
+            milestone = o.optJSONObject("milestone")?.optString("title") ?: ""
         )
     }
 
@@ -69,5 +71,46 @@ object IssuesApi {
 
     suspend fun addComment(r: GhRepo, number: Int, text: String) {
         GhRest.call("POST", "${r.base}/issues/$number/comments", r.token, JSONObject().put("body", text).toString(), PERM)
+    }
+
+    // ───────────── label, assignee, milestone (juga untuk pull request) ─────────────
+
+    suspend fun labels(r: GhRepo): List<LabelInfo> {
+        val arr = JSONArray(GhRest.call("GET", "${r.base}/labels?per_page=100", r.token, perm = PERM))
+        return (0 until arr.length()).map { LabelInfo(arr.getJSONObject(it).optString("name"), arr.getJSONObject(it).optString("color")) }
+    }
+
+    suspend fun createLabel(r: GhRepo, name: String, color: String) {
+        GhRest.call("POST", "${r.base}/labels", r.token, JSONObject().put("name", name).put("color", color.removePrefix("#")).toString(), PERM)
+    }
+
+    /** Mengganti seluruh label item dengan [labels]. */
+    suspend fun setLabels(r: GhRepo, number: Int, labels: List<String>) {
+        GhRest.call("PUT", "${r.base}/issues/$number/labels", r.token, JSONObject().put("labels", JSONArray(labels)).toString(), PERM)
+    }
+
+    suspend fun assignable(r: GhRepo): List<String> {
+        val arr = JSONArray(GhRest.call("GET", "${r.base}/assignees?per_page=100", r.token, perm = PERM))
+        return (0 until arr.length()).map { arr.getJSONObject(it).optString("login") }
+    }
+
+    /** Mengganti seluruh penerima tugas item dengan [logins]. */
+    suspend fun setAssignees(r: GhRepo, number: Int, logins: List<String>) {
+        GhRest.call("PATCH", "${r.base}/issues/$number", r.token, JSONObject().put("assignees", JSONArray(logins)).toString(), PERM)
+    }
+
+    suspend fun milestones(r: GhRepo): List<MilestoneInfo> {
+        val arr = JSONArray(GhRest.call("GET", "${r.base}/milestones?state=open&per_page=100", r.token, perm = PERM))
+        return (0 until arr.length()).map { MilestoneInfo(arr.getJSONObject(it).optInt("number"), arr.getJSONObject(it).optString("title")) }
+    }
+
+    suspend fun createMilestone(r: GhRepo, title: String): MilestoneInfo {
+        val o = JSONObject(GhRest.call("POST", "${r.base}/milestones", r.token, JSONObject().put("title", title).toString(), PERM))
+        return MilestoneInfo(o.optInt("number"), o.optString("title"))
+    }
+
+    /** [milestone] null melepas milestone. */
+    suspend fun setMilestone(r: GhRepo, number: Int, milestone: Int?) {
+        GhRest.call("PATCH", "${r.base}/issues/$number", r.token, JSONObject().put("milestone", milestone ?: JSONObject.NULL).toString(), PERM)
     }
 }

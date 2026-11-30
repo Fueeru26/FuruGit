@@ -19,6 +19,7 @@ import com.furugit.app.github.pullrequests.PullRequest
 import com.furugit.app.github.pullrequests.PullRequestsApi
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.ItemMeta
 import com.furugit.app.ui.components.MATCH
 import com.furugit.app.ui.components.WRAP
 import com.furugit.app.ui.components.button
@@ -118,6 +119,12 @@ class PullRequestsFragment : BaseFragment() {
             acts.add(Pair(label, action))
         }
         add(tr("Lihat detail", "View details")) { detail(gh, pr) }
+        add(tr("Review: file dan diff", "Review: files and diff")) {
+            (requireActivity() as MainActivity).push(PrReviewFragment.of(pr.number, pr.title), "Review #" + pr.number)
+        }
+        add("Label…") { meta(gh).labels(pr.number, pr.labels) }
+        add("Assignee…") { meta(gh).assignees(pr.number, pr.assignees) }
+        add("Milestone…") { meta(gh).milestone(pr.number) }
         if (pr.isOpen) {
             add(tr("Merge…", "Merge…")) { mergeDialog(gh, pr) }
             add(tr("Tutup PR", "Close PR")) { setState(gh, pr, false) }
@@ -129,11 +136,17 @@ class PullRequestsFragment : BaseFragment() {
         Dialogs.choose(ctx, "#" + pr.number, acts.map { it.first }) { acts[it].second() }
     }
 
+    private fun meta(g: GhRepo) = ItemMeta(ctx, g, { block, done -> work(block) { done() } }) { refresh() }
+
     private fun detail(gh: GhRepo, pr: PullRequest) {
         gitQuiet("PR #" + pr.number, { IssuesApi.comments(gh, pr.number) }) { comments ->
             val sb = StringBuilder()
             sb.append(statusOf(pr)).append(" · ").append(pr.head).append(" → ").append(pr.base).append("\n")
-            sb.append(tr("Oleh ", "By ")).append(pr.author).append(" · ").append(fmtTime(pr.time)).append("\n\n")
+            sb.append(tr("Oleh ", "By ")).append(pr.author).append(" · ").append(fmtTime(pr.time)).append("\n")
+            if (pr.labels.isNotEmpty()) sb.append("Label: ").append(pr.labels.joinToString(", ")).append("\n")
+            if (pr.assignees.isNotEmpty()) sb.append("Assignee: ").append(pr.assignees.joinToString(", ")).append("\n")
+            if (pr.milestone.isNotEmpty()) sb.append("Milestone: ").append(pr.milestone).append("\n")
+            sb.append("\n")
             sb.append(pr.body.ifBlank { tr("(tanpa deskripsi)", "(no description)") }.take(1500))
             if (comments.isNotEmpty()) {
                 sb.append("\n\n— ").append(tr("Komentar", "Comments")).append(" —")

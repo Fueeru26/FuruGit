@@ -18,6 +18,7 @@ import com.furugit.app.core.storage.ZipChild
 import com.furugit.app.core.storage.ZipEntryInfo
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
+import com.furugit.app.ui.components.FolderPicker
 import com.furugit.app.ui.components.GlassPopup
 import com.furugit.app.ui.components.PopupItem
 import com.furugit.app.ui.components.button
@@ -81,7 +82,7 @@ class ZipBrowserFragment : BaseFragment() {
         content.removeAllViews()
         zip = File(arguments?.getString("path") ?: "")
         content.card(onClick = { pickAncestor() }) {
-            sectionLabel(tr("Isi ZIP", "ZIP contents"))
+            sectionLabel(tr("Isi arsip", "Archive contents"))
             label(zip.name, 15f, bold = true)
             label("/" + prefix, 13f, mono = true)
             hint(tr("Ketuk untuk pindah ke folder induk.", "Tap to jump to a parent folder."))
@@ -113,7 +114,7 @@ class ZipBrowserFragment : BaseFragment() {
             renderList()
             return
         }
-        work({ FileOps.zipEntries(zip) }) { list ->
+        work({ FileOps.archiveEntries(zip) }) { list ->
             entries = list
             renderList()
         }
@@ -214,9 +215,9 @@ class ZipBrowserFragment : BaseFragment() {
             anchor,
             listOf(
                 PopupItem(R.drawable.ic_copy, tr("Salin", "Copy")) { needSelection { toClip(it, false) } },
-                PopupItem(R.drawable.ic_cut, tr("Potong", "Cut")) { needSelection { toClip(it, true) } },
-                PopupItem(R.drawable.ic_download, tr("Ekstrak ke folder ZIP", "Extract to the ZIP folder")) { needSelection { extract(it) } },
-                PopupItem(R.drawable.ic_delete, tr("Hapus dari ZIP", "Delete from the ZIP")) { needSelection { removeFromZip(it) } },
+                PopupItem(R.drawable.ic_cut, tr("Potong", "Cut")) { needSelection { if (readOnly()) rarNote() else toClip(it, true) } },
+                PopupItem(R.drawable.ic_download, tr("Ekstrak ke…", "Extract to…")) { needSelection { pickExtractTarget(it) } },
+                PopupItem(R.drawable.ic_delete, tr("Hapus dari arsip", "Delete from the archive")) { needSelection { if (readOnly()) rarNote() else removeFromZip(it) } },
                 PopupItem(R.drawable.ic_close, tr("Batal pilih", "Unselect")) {
                     selected.clear()
                     renderList()
@@ -239,9 +240,19 @@ class ZipBrowserFragment : BaseFragment() {
         renderList()
     }
 
-    private fun extract(paths: List<String>) {
-        val target = zip.parentFile ?: return
-        work({ FileOps.zipExtract(zip, paths, target, Conflict.RENAME) }) { n ->
+    private fun readOnly(): Boolean = FileOps.isRar(zip)
+
+    private fun rarNote() {
+        Dialogs.toast(ctx, tr("Arsip RAR hanya bisa dibaca; Potong dan Hapus tidak tersedia.", "RAR archives are read-only; Cut and Delete are not available."))
+    }
+
+    /** Memilih folder tujuan lewat jendela penyimpanan, lalu mengekstrak entri terpilih ke sana. */
+    private fun pickExtractTarget(paths: List<String>) {
+        FolderPicker.pick(ctx, zip.parentFile ?: FileOps.storageRoot(), tr("Ekstrak ke folder", "Extract to folder"), true) { dest -> extract(paths, dest) }
+    }
+
+    private fun extract(paths: List<String>, target: File) {
+        work({ FileOps.archiveExtract(zip, paths, target, Conflict.RENAME) }) { n ->
             selected.clear()
             (activity as? MainActivity)?.markOthersDirty(this)
             Dialogs.toast(ctx, n.toString() + tr(" berkas diekstrak ke ", " files extracted to ") + target.name)
@@ -253,7 +264,7 @@ class ZipBrowserFragment : BaseFragment() {
         val target = zip.parentFile ?: return
         work({
             val out = FileOps.uniqueFile(target, zip.nameWithoutExtension)
-            FileOps.unzip(zip, out)
+            FileOps.extractAll(zip, out)
             out
         }) { out ->
             (activity as? MainActivity)?.markOthersDirty(this)
@@ -283,7 +294,7 @@ class ZipBrowserFragment : BaseFragment() {
         }
         val dest = File(ctx.cacheDir, "zipview/" + zip.nameWithoutExtension)
         work({
-            FileOps.zipExtract(zip, listOf(c.path), dest, Conflict.OVERWRITE)
+            FileOps.archiveExtract(zip, listOf(c.path), dest, Conflict.OVERWRITE)
             File(dest, c.name)
         }) { f ->
             val a = requireActivity() as MainActivity

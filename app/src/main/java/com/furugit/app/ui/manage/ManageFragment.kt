@@ -15,6 +15,7 @@ import com.furugit.app.github.issues.IssuesApi
 import com.furugit.app.github.pullrequests.PullRequestsApi
 import com.furugit.app.ui.artifacts.ArtifactsCachesFragment
 import com.furugit.app.ui.branch.BranchesFragment
+import com.furugit.app.ui.compare.CompareFragment
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.MenuDot
 import com.furugit.app.ui.components.rowCard
@@ -28,6 +29,7 @@ import com.furugit.app.ui.releases.ReleasesFragment
 import com.furugit.app.ui.repobrowser.RepoBrowserFragment
 import com.furugit.app.ui.secrets.SecretsFragment
 import com.furugit.app.ui.stash.StashFragment
+import com.furugit.app.ui.stats.StatsFragment
 import com.furugit.app.ui.sync.SyncFragment
 import com.furugit.app.ui.workflows.WorkflowsFragment
 import java.io.File
@@ -48,6 +50,10 @@ class ManageFragment : BaseFragment() {
     override fun refresh() {
         content.removeAllViews()
         val act = requireActivity() as MainActivity
+        val stats = Menu(
+            R.drawable.ic_chart, tr("Statistik Repo", "Repo Stats"),
+            tr("Bintang, bahasa, kontributor, aktivitas commit, traffic, dan ukuran repo.", "Stars, languages, contributors, commit activity, traffic, and repo size.")
+        ) { StatsFragment() }
         val repoBrowser = Menu(
             R.drawable.ic_github, tr("Penjelajah Repo", "Repo Browser"),
             tr("Jelajahi isi repository di GitHub per branch atau tag, lihat, cari, edit, dan unduh.", "Browse the repository on GitHub by branch or tag: view, search, edit, and download.")
@@ -68,6 +74,10 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_stash, tr("Pengelola Artefak dan Cache", "Artifact & Cache Manager"),
             tr("Lihat, unduh, dan hapus artefak serta cache GitHub Actions untuk menghemat kuota.", "View, download, and delete GitHub Actions artifacts and caches to save quota.")
         ) { ArtifactsCachesFragment() }
+        val compare = Menu(
+            R.drawable.ic_branch, tr("Bandingkan", "Compare"),
+            tr("Diff dua branch, tag, atau commit, lalu buat PR dari hasilnya.", "Diff two branches, tags, or commits, then create a PR from the result.")
+        ) { CompareFragment() }
         val reflog = Menu(
             R.drawable.ic_restore, tr("Reflog & Pemulihan", "Reflog & Recovery"),
             tr("Temukan commit yang hilang setelah Reset atau Undo, lalu pulihkan jadi branch.", "Find commits lost after a Reset or Undo, then recover them as a branch.")
@@ -104,7 +114,7 @@ class ManageFragment : BaseFragment() {
             R.drawable.ic_ignore, tr("Ignore & Atribut", "Ignore & Attributes"),
             tr("Ubah .gitignore dan .gitattributes, serta lepas file yang sudah ter-track.", "Edit .gitignore and .gitattributes, and untrack files that are already tracked.")
         ) { IgnoreFragment() }
-        for (m in listOf(repoBrowser, files, releases, workflows, artifacts, secrets, sync, branch, stash, prs, history, reflog, issues, ignore)) {
+        for (m in listOf(stats, repoBrowser, files, releases, workflows, artifacts, secrets, sync, branch, stash, prs, history, compare, reflog, issues, ignore)) {
             content.rowCard(m.icon, m.title, m.sub, onClick = { act.push(m.open(), m.title) }, dot = m.dot)
         }
         loadDots(branch, stash, sync, prs, issues, ignore)

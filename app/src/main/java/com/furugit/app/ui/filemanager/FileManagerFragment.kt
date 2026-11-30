@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -25,10 +26,13 @@ import com.furugit.app.core.storage.Conflict
 import com.furugit.app.core.storage.FileKind
 import com.furugit.app.core.storage.FileOps
 import com.furugit.app.core.storage.FileSort
+import com.furugit.app.core.storage.RenameMode
 import com.furugit.app.core.storage.StorageAccess
 import com.furugit.app.core.storage.TrashBin
+import com.furugit.app.data.preferences.FileStore
 import com.furugit.app.data.preferences.RepoStore
 import com.furugit.app.github.releases.Updater
+import com.furugit.app.ui.blame.BlameFragment
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.DBtn
 import com.furugit.app.ui.components.Dialogs
@@ -136,6 +140,7 @@ class FileManagerFragment : BaseFragment() {
             val r = RepoStore.active()
             if (r == null) Dialogs.toast(ctx, tr("Belum ada repository aktif", "No active repository")) else go(File(r.path))
         }
+        iconBtn(R.drawable.ic_star, tr("Favorit & terbaru", "Favorites & recent")) { showFavorites() }
         sortBtn = iconBtn(R.drawable.ic_sort, tr("Urutkan", "Sort")) {
             panel = if (panel == 1) 0 else 1
             showPanel()
@@ -161,8 +166,13 @@ class FileManagerFragment : BaseFragment() {
         val lb = content.card { }
         listBox = lb
         renderList()
-        content.button(tr("Tempat Sampah", "Trash"), true) {
-            (requireActivity() as MainActivity).push(TrashFragment(), tr("Tempat Sampah", "Trash"))
+        content.hrow {
+            button(tr("Tempat Sampah", "Trash"), true) {
+                (requireActivity() as MainActivity).push(TrashFragment(), tr("Tempat Sampah", "Trash"))
+            }
+            button(tr("Analisis penyimpanan", "Storage analysis"), true) {
+                (requireActivity() as MainActivity).push(StorageAnalyzerFragment.of(dir.absolutePath), tr("Analisis penyimpanan", "Storage analysis"))
+            }
         }
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
@@ -261,6 +271,7 @@ class FileManagerFragment : BaseFragment() {
     // ───────────── navigasi ─────────────
 
     private fun go(f: File) {
+        FileStore.addRecent(f.absolutePath)
         st.dir = f
         dir = f
         page = 0
@@ -402,6 +413,7 @@ class FileManagerFragment : BaseFragment() {
     }
 
     private fun open(f: File) {
+        if (!f.isDirectory) FileStore.addRecent(f.absolutePath)
         when (FileOps.kindOf(f)) {
             FileKind.FOLDER -> go(f)
             FileKind.TEXT -> push(TextEditorFragment.of(f.absolutePath), f.name)
@@ -514,7 +526,7 @@ class FileManagerFragment : BaseFragment() {
             val cut = st.clipCut
             val target = dir
             work({
-                val n = FileOps.zipExtract(zip, paths, target, policy)
+                val n = FileOps.archiveExtract(zip, paths, target, policy)
                 if (cut) FileOps.zipRemove(zip, paths)
                 n
             }) { n ->
@@ -659,9 +671,12 @@ class FileManagerFragment : BaseFragment() {
                 add(tr("Buka dengan aplikasi lain", "Open with another app")) { FileIntents.open(ctx, f) }
             }
             if (FileOps.kindOf(f) == FileKind.ZIP) add(tr("Ekstrak di sini", "Extract here")) { extract(f) }
+            val rel = if (f.isFile) BlameFragment.relPath(f) else null
+            if (rel != null) add(tr("Blame (siapa mengubah baris)", "Blame (who changed each line)")) { push(BlameFragment.of(rel), "Blame") }
         } else {
             add(tr("Detail", "Details")) { details(files) }
         }
+        if (files.size >= 2) add(tr("Ganti nama massal", "Bulk rename")) { bulkRename(files) }
         add(tr("Kompres ke ZIP", "Compress to ZIP")) { compress(files) }
         add(tr("Hapus permanen (tanpa sampah)", "Delete forever (skip the trash)")) { confirmDeleteForever() }
         add(tr("Pilih semua di folder ini", "Select all in this folder")) {
@@ -669,6 +684,75 @@ class FileManagerFragment : BaseFragment() {
             renderList()
         }
         Dialogs.choose(ctx, selected.size.toString() + " " + tr("dipilih", "selected"), acts.map { it.first }) { acts[it].second() }
+    }
+
+    /** Favorit dan terbaru: tambah / buang folder ini dari favorit, lalu daftar favorit dan item terbaru. */
+    private fun showFavorites() {
+        val favs = FileStore.favorites().filter { File(it).exists() }
+        val recents = FileStore.recents().filter { File(it).exists() }
+        val labels = ArrayList<String>()
+        val acts = ArrayList<() -> Unit>()
+        val here = dir.absolutePath
+        labels.add(if (FileStore.isFavorite(here)) "★  " + tr("Hapus folder ini dari favorit", "Remove this folder from favorites") else "☆  " + tr("Tambah folder ini ke favorit", "Add this folder to favorites"))
+        acts.add {
+            val added = FileStore.toggleFavorite(here)
+            Dialogs.toast(ctx, if (added) tr("Ditambahkan ke favorit", "Added to favorites") else tr("Dibuang dari favorit", "Removed from favorites"))
+        }
+        fun entry(prefix: String, p: String) {
+            val f = File(p)
+            labels.add(prefix + "  " + f.name.ifEmpty { p } + "  —  " + (f.parent ?: ""))
+            acts.add { if (f.isDirectory) go(f) else open(f) }
+        }
+        for (p in favs) entry("★", p)
+        for (p in recents) entry("↺", p)
+        if (recents.isNotEmpty()) {
+            labels.add("✕  " + tr("Hapus daftar terbaru", "Clear the recent list"))
+            acts.add {
+                FileStore.clearRecents()
+                Dialogs.toast(ctx, tr("Daftar terbaru dihapus", "Recent list cleared"))
+            }
+        }
+        Dialogs.choose(ctx, tr("Favorit & terbaru", "Favorites & recent"), labels) { acts[it]() }
+    }
+
+    /** Ganti nama beberapa item sekaligus: pilih cara, isi teks, lihat pratinjau, lalu terapkan. */
+    private fun bulkRename(files: List<File>) {
+        val modes = RenameMode.values()
+        val names = listOf(
+            tr("Cari dan ganti teks", "Find and replace text"), tr("Tambah awalan", "Add a prefix"), tr("Tambah akhiran (sebelum ekstensi)", "Add a suffix (before the extension)"),
+            tr("Penomoran urut", "Sequential numbering"), tr("Huruf kecil semua", "All lowercase"), tr("HURUF BESAR semua", "ALL UPPERCASE")
+        )
+        var sel = 0
+        var etA: EditText? = null
+        var etB: EditText? = null
+        Dialogs.form(ctx, tr("Ganti nama massal", "Bulk rename") + " (" + files.size + ")", tr("Pratinjau", "Preview"), { box ->
+            box.dropdown(names, sel) { sel = it }
+            etA = box.input(tr("Teks / awalan / akhiran / templat", "Text / prefix / suffix / template"))
+            etB = box.input(tr("Pengganti, atau nomor awal untuk penomoran", "Replacement, or the first number for numbering"))
+            box.hint(
+                tr(
+                    "Penomoran: templat memakai {n} (nomor), {name} (nama asli), {ext}; mis. Foto_{n}. Kosong = {name}_{n}.",
+                    "Numbering: the template uses {n} (number), {name} (original name), {ext}; e.g. Photo_{n}. Empty = {name}_{n}."
+                )
+            )
+        }) {
+            val a = etA?.text?.toString().orEmpty()
+            val b = etB?.text?.toString().orEmpty()
+            val plan = FileOps.renamePlan(files, modes[sel], a, b)
+            val count = plan.count { it.first.name != it.second }
+            if (count == 0) {
+                Dialogs.toast(ctx, tr("Tidak ada nama yang berubah", "No name would change"))
+            } else {
+                val preview = plan.filter { it.first.name != it.second }.take(8).joinToString("\n") { it.first.name + "  →  " + it.second } + (if (count > 8) "\n…" else "")
+                Dialogs.confirm(ctx, tr("Ganti nama $count item?", "Rename $count items?"), preview, tr("Ganti nama", "Rename")) {
+                    work({ FileOps.applyRename(plan) }) {
+                        selected.clear()
+                        changed()
+                        refresh()
+                    }
+                }
+            }
+        }
     }
 
     private fun copyPath(f: File) {
@@ -712,7 +796,7 @@ class FileManagerFragment : BaseFragment() {
         val target = dir
         work({
             val out = FileOps.uniqueFile(target, zip.nameWithoutExtension)
-            FileOps.unzip(zip, out)
+            FileOps.extractAll(zip, out)
             out
         }) { out ->
             selected.clear()

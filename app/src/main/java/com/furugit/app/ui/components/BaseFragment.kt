@@ -1,6 +1,9 @@
 package com.furugit.app.ui.components
 
+import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -8,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.furugit.app.MainActivity
 import com.furugit.app.core.common.ActivityLog
 import com.furugit.app.core.common.OpResult
@@ -30,6 +34,11 @@ abstract class BaseFragment : Fragment() {
 
     /** false untuk layar yang operasinya tidak mengubah repo lokal (mis. Aksi GitHub), jadi tab lain tidak perlu dimuat ulang. */
     protected open val affectsRepo: Boolean get() = true
+
+    /** false bila memuat ulang akan merusak keadaan layar (mis. saat mengedit teks), sehingga tarik-ke-bawah dimatikan. */
+    protected open val canPullRefresh: Boolean get() = true
+
+    private var pull: SwipeRefreshLayout? = null
 
     /** true bila isi layar belum dimuat atau sudah usang; dimuat saat layar tampil. */
     private var stale = true
@@ -54,7 +63,40 @@ abstract class BaseFragment : Fragment() {
             Jelly.onScrolled(y - oy)
             (activity as? MainActivity)?.onPageScroll(y - oy)
         }
-        return sv
+        // tarik ke bawah: ikon muat ulang ikut tertarik; dilepas = halaman dimuat ulang, ikon hilang setelah selesai
+        val srl = SwipeRefreshLayout(c)
+        srl.addView(sv, ViewGroup.LayoutParams(MATCH, MATCH))
+        srl.setColorSchemeColors(Pal.of(c).accent)
+        srl.setProgressBackgroundColorSchemeColor(android.graphics.Color.WHITE)
+        srl.setOnRefreshListener { pullRefresh() }
+        pull = srl
+        return srl
+    }
+
+    private fun pullRefresh() {
+        val l = pull ?: return
+        if (!canPullRefresh) {
+            l.isRefreshing = false
+            return
+        }
+        val act = activity as? MainActivity
+        refresh()
+        val t0 = System.currentTimeMillis()
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val check = object : Runnable {
+            override fun run() {
+                if (view == null) return
+                val el = System.currentTimeMillis() - t0
+                val idle = act == null || !act.isBusy
+                if ((el >= 700 && idle) || el > 20_000) l.isRefreshing = false else h.postDelayed(this, 150)
+            }
+        }
+        h.postDelayed(check, 300)
+    }
+
+    override fun onDestroyView() {
+        pull = null
+        super.onDestroyView()
     }
 
     /**

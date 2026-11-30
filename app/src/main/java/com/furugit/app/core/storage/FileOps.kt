@@ -23,6 +23,12 @@ class ZipEntryInfo(val name: String, val isDir: Boolean, val size: Long, val tim
 /** Isi satu level di dalam ZIP: berkas atau folder (folder menghitung jumlah berkas dan total ukuran di bawahnya). */
 class ZipChild(val name: String, val path: String, val isDir: Boolean, var size: Long, var time: Long, var count: Int)
 
+/** Cara ganti nama massal. */
+enum class RenameMode { REPLACE, PREFIX, SUFFIX, NUMBER, LOWER, UPPER }
+
+/** Ukuran satu item (folder dihitung dengan seluruh isinya). */
+class SizeEntry(val file: File, val size: Long, val isDir: Boolean)
+
 class TreeStats(val files: Int, val folders: Int, val bytes: Long)
 
 class PasteResult(val done: Int, val skipped: Int, val failed: List<String>)
@@ -59,7 +65,7 @@ object FileOps {
             ext in imageExt -> FileKind.IMAGE
             ext in audioExt -> FileKind.AUDIO
             ext in videoExt -> FileKind.VIDEO
-            ext == "zip" || ext == "jar" -> FileKind.ZIP
+            ext == "zip" || ext == "jar" || ext == "rar" -> FileKind.ZIP
             ext == "apk" -> FileKind.APK
             ext in textExt || name in textNames -> FileKind.TEXT
             else -> FileKind.OTHER
@@ -327,8 +333,37 @@ object FileOps {
     private fun zipOwner(paths: List<String>, name: String): String? =
         paths.firstOrNull { p -> if (p.endsWith("/")) name.startsWith(p) else name == p }
 
+    fun isRar(f: File): Boolean = f.extension.equals("rar", ignoreCase = true)
+
+    /** Daftar entri arsip: ZIP / JAR / RAR. */
+    fun archiveEntries(f: File): List<ZipEntryInfo> = if (isRar(f)) RarSupport.entries(f) else zipEntries(f)
+
+    /** Mengekstrak entri [paths] dari arsip ZIP atau RAR ke [destDir]. Mengembalikan jumlah berkas. */
+    fun archiveExtract(f: File, paths: List<String>, destDir: File, policy: Conflict): Int =
+        if (isRar(f)) RarSupport.extract(f, paths, destDir, policy) else zipExtract(f, paths, destDir, policy)
+
+    /** Mengekstrak seluruh arsip ZIP atau RAR ke [dest]. */
+    fun extractAll(f: File, dest: File): Int = if (isRar(f)) RarSupport.extractAll(f, dest) else unzip(f, dest)
+
     /** Mengekstrak entri [paths] (berkas, atau folder berakhiran "/") dari [zip] ke [destDir]. Mengembalikan jumlah berkas. */
     fun zipExtract(zip: File, paths: List<String>, destDir: File, policy: Conflict): Int {
+        val all = zipEntries(zip)
+        return ZipFile(zip).use { zf ->
+            extractGeneric(all, paths, destDir, policy) { name, out ->
+                val e = zf.getEntry(name)
+                if (e != null) zf.getInputStream(e).use { it.copyTo(out) }
+            }
+        }
+    }
+
+    /** Inti ekstraksi bersama: [write] menulis isi entri [name] ke aliran keluaran. */
+    internal fun extractGeneric(
+        all: List<ZipEntryInfo>,
+        paths: List<String>,
+        destDir: File,
+        policy: Conflict,
+        write: (String, java.io.OutputStream) -> Unit
+    ): Int {
         destDir.mkdirs()
         val destCanon = destDir.canonicalFile
         val tops = HashMap<String, String>()
@@ -345,27 +380,25 @@ object FileOps {
             tops[p] = final
         }
         var n = 0
-        ZipFile(zip).use { zf ->
-            for (e in zf.entries().asSequence()) {
-                val owner = zipOwner(paths, e.name) ?: continue
-                val final = tops[owner].orEmpty()
-                if (final.isEmpty()) continue
-                val clean = owner.trimEnd('/')
-                val top = clean.substringAfterLast('/')
-                val parent = clean.substringBeforeLast('/', "")
-                val baseLen = if (parent.isEmpty()) 0 else parent.length + 1
-                val rel = final + e.name.substring(baseLen).removePrefix(top)
-                val target = File(destDir, rel).canonicalFile
-                if (target != destCanon && !target.path.startsWith(destCanon.path + File.separator)) {
-                    throw GitUserError("Isi zip tidak aman (mencoba keluar dari folder tujuan).")
-                }
-                if (e.isDirectory) {
-                    target.mkdirs()
-                } else {
-                    target.parentFile?.mkdirs()
-                    zf.getInputStream(e).use { ins -> target.outputStream().use { ins.copyTo(it) } }
-                    n++
-                }
+        for (e in all) {
+            val owner = zipOwner(paths, e.name) ?: continue
+            val final = tops[owner].orEmpty()
+            if (final.isEmpty()) continue
+            val clean = owner.trimEnd('/')
+            val top = clean.substringAfterLast('/')
+            val parent = clean.substringBeforeLast('/', "")
+            val baseLen = if (parent.isEmpty()) 0 else parent.length + 1
+            val rel = final + e.name.substring(baseLen).removePrefix(top)
+            val target = File(destDir, rel).canonicalFile
+            if (target != destCanon && !target.path.startsWith(destCanon.path + File.separator)) {
+                throw GitUserError("Isi arsip tidak aman (mencoba keluar dari folder tujuan).")
+            }
+            if (e.isDir) {
+                target.mkdirs()
+            } else {
+                target.parentFile?.mkdirs()
+                target.outputStream().use { write(e.name, it) }
+                n++
             }
         }
         return n
@@ -396,5 +429,82 @@ object FileOps {
             if (tmp.exists()) tmp.delete()
         }
         return removed
+    }
+
+    // ───────────── ganti nama massal ─────────────
+
+    /**
+     * Rencana nama baru. REPLACE: ganti teks [a] dengan [b]; PREFIX / SUFFIX: tambah [a] di depan / sebelum ekstensi;
+     * NUMBER: templat [a] dengan {n} (nomor mulai [b]), {name} (nama asli tanpa ekstensi), {ext}; LOWER / UPPER: huruf.
+     */
+    fun renamePlan(files: List<File>, mode: RenameMode, a: String, b: String): List<Pair<File, String>> {
+        val start = b.trim().toIntOrNull() ?: 1
+        val width = maxOf(2, (start + files.size - 1).toString().length)
+        return files.mapIndexed { i, f ->
+            val name = f.name
+            val dot = name.lastIndexOf('.')
+            val hasExt = dot > 0 && f.isFile
+            val base = if (hasExt) name.substring(0, dot) else name
+            val ext = if (hasExt) name.substring(dot) else ""
+            val newName = when (mode) {
+                RenameMode.REPLACE -> if (a.isEmpty()) name else name.replace(a, b)
+                RenameMode.PREFIX -> a + name
+                RenameMode.SUFFIX -> base + a + ext
+                RenameMode.NUMBER -> {
+                    val t = a.ifBlank { "{name}_{n}" }
+                    val body = t.replace("{n}", (start + i).toString().padStart(width, '0')).replace("{name}", base)
+                    if (t.contains("{ext}")) body.replace("{ext}", ext) else body + ext
+                }
+                RenameMode.LOWER -> name.lowercase()
+                RenameMode.UPPER -> name.uppercase()
+            }
+            Pair(f, newName)
+        }
+    }
+
+    /** Menjalankan [plan] (dua tahap supaya nama yang bertukar tidak bentrok). Mengembalikan jumlah yang diganti. */
+    fun applyRename(plan: List<Pair<File, String>>): Int {
+        val changes = plan.filter { it.first.name != it.second }
+        val seen = HashSet<String>()
+        val selected = plan.map { it.first.canonicalPath }.toSet()
+        for ((f, n) in changes) {
+            if (!validName(n)) throw GitUserError("Nama tidak valid: $n")
+            val target = File(f.parentFile, n)
+            if (!seen.add(target.absolutePath)) throw GitUserError("Dua item akan memakai nama yang sama: $n")
+            if (target.exists() && target.canonicalPath !in selected) throw GitUserError("Sudah ada berkas atau folder bernama: $n")
+        }
+        val temps = ArrayList<Pair<File, String>>()
+        for ((i, c) in changes.withIndex()) {
+            val tmp = File(c.first.parentFile, ".fg_rename_" + i + "_" + System.nanoTime())
+            if (!c.first.renameTo(tmp)) throw GitUserError("Gagal mengganti nama " + c.first.name)
+            temps.add(Pair(tmp, c.second))
+        }
+        for ((tmp, n) in temps) if (!tmp.renameTo(File(tmp.parentFile, n))) throw GitUserError("Gagal mengganti nama menjadi $n")
+        return changes.size
+    }
+
+    // ───────────── penganalisis penyimpanan ─────────────
+
+    /** Isi langsung [dir] beserta ukurannya, terbesar dulu. */
+    fun childSizes(dir: File): List<SizeEntry> =
+        list(dir, true).map { SizeEntry(it, if (it.isDirectory) stats(it).bytes else it.length(), it.isDirectory) }.sortedByDescending { it.size }
+
+    /** [n] berkas terbesar di seluruh pohon [dir]. */
+    fun largestFiles(dir: File, n: Int = 50): List<SizeEntry> {
+        val heap = java.util.PriorityQueue<SizeEntry>(compareBy { it.size })
+        fun walk(d: File) {
+            val kids = d.listFiles() ?: return
+            for (k in kids) {
+                if (k.name == TrashBin.NAME) continue
+                if (k.isDirectory) {
+                    if (!isLink(k)) walk(k)
+                } else {
+                    heap.add(SizeEntry(k, k.length(), false))
+                    if (heap.size > n) heap.poll()
+                }
+            }
+        }
+        walk(dir)
+        return heap.sortedByDescending { it.size }
     }
 }

@@ -20,8 +20,16 @@ object PullRequestsApi {
         head = o.optJSONObject("head")?.optString("ref") ?: "",
         base = o.optJSONObject("base")?.optString("ref") ?: "",
         time = GhRest.parseTime(o.optString("created_at")),
-        url = o.optString("html_url")
+        url = o.optString("html_url"),
+        labels = names(o.optJSONArray("labels"), "name"),
+        assignees = names(o.optJSONArray("assignees"), "login"),
+        milestone = o.optJSONObject("milestone")?.optString("title") ?: ""
     )
+
+    private fun names(a: JSONArray?, key: String): List<String> {
+        if (a == null) return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString(key) }
+    }
 
     /** [state]: open, closed, atau all. */
     suspend fun list(r: GhRepo, state: String, page: Int = 1, perPage: Int = 30): List<PullRequest> {
@@ -46,5 +54,31 @@ object PullRequestsApi {
     suspend fun merge(r: GhRepo, number: Int, method: String) {
         val o = JSONObject().put("merge_method", method)
         GhRest.call("PUT", "${r.base}/pulls/$number/merge", r.token, o.toString(), PERM)
+    }
+
+    suspend fun files(r: GhRepo, number: Int): List<PrFile> {
+        val arr = JSONArray(GhRest.call("GET", "${r.base}/pulls/$number/files?per_page=100", r.token, perm = PERM))
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            PrFile(o.optString("filename"), o.optString("status"), o.optInt("additions"), o.optInt("deletions"), if (o.isNull("patch")) "" else o.optString("patch"))
+        }
+    }
+
+    suspend fun reviews(r: GhRepo, number: Int): List<PrReview> {
+        val arr = JSONArray(GhRest.call("GET", "${r.base}/pulls/$number/reviews?per_page=50", r.token, perm = PERM))
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            PrReview(
+                o.optJSONObject("user")?.optString("login") ?: "", o.optString("state"),
+                if (o.isNull("body")) "" else o.optString("body"), GhRest.parseTime(o.optString("submitted_at"))
+            )
+        }
+    }
+
+    /** [event]: APPROVE, REQUEST_CHANGES, atau COMMENT. */
+    suspend fun submitReview(r: GhRepo, number: Int, event: String, body: String) {
+        val o = JSONObject().put("event", event)
+        if (body.isNotBlank()) o.put("body", body)
+        GhRest.call("POST", "${r.base}/pulls/$number/reviews", r.token, o.toString(), PERM)
     }
 }

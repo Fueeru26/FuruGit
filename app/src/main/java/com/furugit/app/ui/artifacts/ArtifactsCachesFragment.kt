@@ -92,7 +92,7 @@ class ArtifactsCachesFragment : BaseFragment() {
         }
         val summary = LinearLayout(ctx)
         summary.orientation = LinearLayout.VERTICAL
-        content.addView(summary, LinearLayout.LayoutParams(MATCH, WRAP))
+        content.addView(summary, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = ctx.dp(16) })
         if (tab == 0) {
             content.button(tr("Hapus artefak kedaluwarsa", "Delete expired artifacts"), true) { deleteExpired(r) }
         } else {

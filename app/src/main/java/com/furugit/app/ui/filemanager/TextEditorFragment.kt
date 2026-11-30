@@ -21,6 +21,7 @@ import com.furugit.app.core.common.GitUserError
 import com.furugit.app.core.common.friendly
 import com.furugit.app.core.common.tr
 import com.furugit.app.core.storage.FileOps
+import com.furugit.app.ui.blame.BlameFragment
 import com.furugit.app.ui.components.BaseFragment
 import com.furugit.app.ui.components.Dialogs
 import com.furugit.app.ui.components.MATCH
@@ -127,6 +128,8 @@ class TextEditorFragment : BaseFragment() {
         val body = if (nl) norm.dropLast(1) else norm
         return Parsed(body.split("\n").toMutableList(), hasCrlf, nl)
     }
+
+    override val canPullRefresh: Boolean get() = !editing
 
     private val canEdit: Boolean get() = arguments?.getBoolean("ro") != true && file.canWrite() && file.length() <= FileOps.MAX_EDIT
 
@@ -257,6 +260,10 @@ class TextEditorFragment : BaseFragment() {
                 Dialogs.toast(ctx, tr("Halaman disalin.", "Page copied."))
             }
             button(tr("Buka dengan aplikasi lain", "Open with another app"), true) { FileIntents.open(ctx, file) }
+        }
+        val rel = BlameFragment.relPath(file)
+        if (rel != null && arguments?.getBoolean("ro") != true) {
+            act.button("Blame", true) { (requireActivity() as MainActivity).push(BlameFragment.of(rel), "Blame") }
         }
         if (!file.canWrite()) act.hint(tr("Berkas ini hanya-baca.", "This file is read-only."))
         else if (file.length() > FileOps.MAX_EDIT) act.hint(tr("Berkas lebih dari 5 MB: hanya pratinjau.", "File is over 5 MB: preview only."))

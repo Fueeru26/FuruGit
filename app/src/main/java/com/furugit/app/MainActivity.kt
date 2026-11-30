@@ -551,6 +551,9 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    /** true selama ada pekerjaan latar yang memakai setBusy (mis. memuat isi halaman). */
+    val isBusy: Boolean get() = busy > 0
+
     fun setBusy(b: Boolean) {
         busy += if (b) 1 else -1
         if (busy < 0) busy = 0

@@ -88,6 +88,12 @@ dependencies {
     implementation 'org.eclipse.jgit:org.eclipse.jgit:5.13.3.202401111512-r'
     implementation 'org.slf4j:slf4j-nop:1.7.36'
 
+    // tarik ke bawah untuk memuat ulang halaman
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+
+    // membaca isi arsip RAR (hanya baca)
+    implementation 'com.github.junrar:junrar:7.5.5'
+
     // Enkripsi sealed box (libsodium) untuk nilai GitHub Secrets
     implementation 'com.goterl:lazysodium-android:5.1.0@aar'
     implementation 'net.java.dev.jna:jna:5.14.0@aar'
