@@ -124,6 +124,11 @@ class IssuesFragment : BaseFragment() {
 
     private fun meta(g: GhRepo) = ItemMeta(ctx, g, { block, done -> work(block) { done() } }) { refresh() }
 
+    /** Pelaksana untuk ItemMeta (memuat daftar dan mengubah label, assignee, milestone); error tampil sebagai toast, lalu memanggil [onDone]. */
+    private fun work(block: suspend () -> Unit, onDone: () -> Unit) {
+        gitQuiet(tr("Perbarui item", "Update item"), block) { onDone() }
+    }
+
     private fun detail(gh: GhRepo, i: Issue) {
         gitQuiet("Issue #" + i.number, { IssuesApi.comments(gh, i.number) }) { comments ->
             val sb = StringBuilder()
